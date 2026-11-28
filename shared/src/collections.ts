@@ -112,6 +112,10 @@ export const DOC_CONTADOR_ARTICULOS = "_contadorArticulos";
 /** Precios de mayoreo por categoría y subcategoría (`PreciosMayoreo`). Solo
  *  admin lo escribe (regla dedicada). */
 export const DOC_PRECIOS_MAYOREO = "_preciosMayoreo";
+/** Cobros especiales de la caja de mayoreo (`CobrosEspeciales`): opciones
+ *  rápidas con alias y dos precios, sin artículo ni existencias. Solo admin
+ *  lo escribe (regla dedicada). */
+export const DOC_COBROS_ESPECIALES = "_cobrosEspeciales";
 
 // Storage paths
 export const STORAGE_MEDIA_ARTICULOS = `media${SUFFIX}/articulos`;
@@ -164,6 +168,8 @@ export const paths = {
     `${COL_NEGOCIOS}/${nid}/${COL_SUCURSALES_DATA}/${sid}/${COL_MOVIMIENTOS_EXISTENCIAS}`,
   preciosMayoreo: (nid: string) =>
     `${COL_NEGOCIOS}/${nid}/${COL_DATOS}/${DOC_PRECIOS_MAYOREO}`,
+  cobrosEspeciales: (nid: string) =>
+    `${COL_NEGOCIOS}/${nid}/${COL_DATOS}/${DOC_COBROS_ESPECIALES}`,
   resurtido: (nid: string, rid: string) =>
     `${COL_NEGOCIOS}/${nid}/${COL_RESURTIDOS}/${rid}`,
   resurtidosCol: (nid: string) => `${COL_NEGOCIOS}/${nid}/${COL_RESURTIDOS}`,

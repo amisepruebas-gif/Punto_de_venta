@@ -1,6 +1,7 @@
 // Pruebas de las reglas del REGISTRO DE MAYOREO: el encargado de tienda (rol
 // `encargado`, solo lectura), los precios por categoría (`_preciosMayoreo`,
-// solo admin), el registro de movimientos de existencias (solo la CF), la
+// solo admin), los cobros especiales de la caja (`_cobrosEspeciales`, solo
+// admin), el registro de movimientos de existencias (solo la CF), la
 // bodega de tienda que escribe la caja, las etiquetas de precio de admin, lo
 // que mercancía puede hacer con un artículo «Solo mayoreo» (solo existencias)
 // y la sesión de mercancía revisada en vivo (deshabilitada o pasada a
@@ -164,6 +165,17 @@ await check("mercancía NO borra los precios por categoría", "fail", deleteDoc(
 await check("la caja NO escribe los precios por categoría", "fail", setDoc(doc(nodo2, PRECIOS), { categorias: {} }));
 await check("mercancía sigue escribiendo tallas", "ok", setDoc(doc(merc1, dato("tallas")), { grupos: ["a"] }));
 await check("la caja sigue escribiendo su huella", "ok", setDoc(doc(nodo2, dato("articulos_ac")), { huella: "h1" }));
+
+// ============ Cobros especiales de la caja de mayoreo: solo admin ============
+const ESPECIALES = dato("_cobrosEspeciales");
+const OPCION = { id: "ce1", nombre: "Llavero especial", precio: 24, menudeo: 30, minPz: 3, activo: true };
+await check("admin crea un cobro especial", "ok", setDoc(doc(admin, ESPECIALES), { opciones: { ce1: OPCION } }, { merge: true }));
+await check("la caja lee los cobros especiales", "ok", getDoc(doc(nodo2, ESPECIALES)));
+await check("la caja NO cambia el precio de un cobro especial", "fail", setDoc(doc(nodo2, ESPECIALES), { opciones: { ce1: { ...OPCION, precio: 1, menudeo: 2 } } }, { merge: true }));
+await check("la caja NO borra los cobros especiales", "fail", deleteDoc(doc(nodo2, ESPECIALES)));
+await check("mercancía NO escribe los cobros especiales", "fail", setDoc(doc(merc1, ESPECIALES), { opciones: {} }));
+await check("el encargado NO escribe los cobros especiales", "fail", setDoc(doc(encargado, ESPECIALES), { opciones: {} }));
+await check("admin apaga un cobro especial", "ok", setDoc(doc(admin, ESPECIALES), { opciones: { ce1: { activo: false } } }, { merge: true }));
 
 // ============ Bodega de tienda desde la caja (lote que entra a bodega) ============
 await check("la caja suma a la bodega de tienda", "ok", updateDoc(doc(nodo2, articulo("12300010")), { cantidadBodegaSucursal: { [S2]: "15" } }));

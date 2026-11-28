@@ -10,6 +10,7 @@ import { CategoriasPage } from "./routes/categorias/CategoriasPage";
 import { IngresoMercanciaPage } from "./routes/ingreso-mercancia/IngresoMercanciaPage";
 import { SucursalesPage } from "./routes/sucursales/SucursalesPage";
 import { CashbackMayoreoPage } from "./routes/cashback/CashbackMayoreoPage";
+import { CobrosEspecialesPage } from "./routes/cobros-especiales/CobrosEspecialesPage";
 import { EditarTicketPage } from "./routes/sucursales/EditarTicketPage";
 import { NodosPage } from "./routes/nodos/NodosPage";
 import { EquipoPage } from "./routes/equipo/EquipoPage";
@@ -90,6 +91,7 @@ export default function App() {
           <Route path="movimientos-existencias" element={<MovimientosExistenciasPage />} />
           <Route path="sucursales" element={<SucursalesPage />} />
           <Route path="cashback-mayoreo" element={<CashbackMayoreoPage />} />
+          <Route path="cobros-especiales" element={<CobrosEspecialesPage />} />
           <Route
             path="sucursales/:sid/ticket"
             element={<EditarTicketPage />}

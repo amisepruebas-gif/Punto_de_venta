@@ -25,6 +25,7 @@ import {
   Link2,
   HandCoins,
   Warehouse,
+  Zap,
 } from "lucide-react";
 import { signOut } from "firebase/auth";
 import { auth } from "@/firebase/config";
@@ -58,6 +59,7 @@ const NAV: NavItem[] = [
   { to: "/cortes", label: "Cortes", icon: ScrollText },
   { to: "/apartados", label: "Apartados", icon: Bookmark },
   { to: "/cashback-mayoreo", label: "Cashback mayoreo", icon: HandCoins },
+  { to: "/cobros-especiales", label: "Cobros especiales", icon: Zap },
   { to: "/reportes/mas-vendidos", label: "Más vendidos", icon: BarChart3 },
   { to: "/reportes/articulo", label: "Por artículo", icon: Package },
   { to: "/chat", label: "Chat", icon: MessageSquare },

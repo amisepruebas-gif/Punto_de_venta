@@ -3,11 +3,14 @@ import { persist } from "zustand/middleware";
 import {
   aplicarPreciosCarrito,
   grupoMayoreo,
+  lineaCobroEspecial,
+  llaveCobroEspecial,
   resolverEscalones,
   resolverPrecioEfectivo,
   resolverPrecioMenudeo,
   subtotalLinea,
   type Articulo,
+  type CobroEspecial,
   type EscalonMayoreo,
   type VentaArticulo,
 } from "@shared";
@@ -17,6 +20,7 @@ import {
  * - id "00000000" + flag no_registrado para items manuales.
  * - aply_3x2 para promo (cuando el artículo tiene flag "3x2").
  * - talla, seña.
+ * - id "00000000" + `cobroEspecialId` para los cobros especiales de mayoreo.
  */
 type CarritoItem = VentaArticulo & {
   /** identificador único en el carrito (permite duplicados con talla, subvariación distinta) */
@@ -50,6 +54,10 @@ type CarritoItem = VentaArticulo & {
    *  `menudeoAply`. */
   precioMenudeo?: number;
   menudeoBase?: { precio: string; descuento?: string };
+  /** Cobro especial: piezas del ticket desde las que deja el menudeo (las
+   *  que dice su opción). Interno del POS; la marca que viaja a la venta es
+   *  `cobroEspecialId`. */
+  menudeoMinPz?: number;
 };
 
 /** Opciones al agregar un artículo al carrito (Fase 5: incluye subvariación). */
@@ -82,6 +90,10 @@ type CarritoState = {
   setVendedor: (nombre: string, idUsuario?: string) => void;
   agregar: (articulo: Articulo, opts?: AgregarOpts) => void;
   agregarManual: (input: { nombre: string; precio: string; cantidad?: number }) => void;
+  /** Cobro especial de mayoreo: deja la línea de esa opción con `cantidad`
+   *  piezas (la crea, la cambia o, con 0, la quita). Una sola línea por
+   *  opción; no es un artículo ni mueve existencias. */
+  ponerCobroEspecial: (opcion: CobroEspecial, cantidad: number) => void;
   /** Feature 5 · Fase 2 — agrega la línea de VENTA de una tarjeta de regalo (la
    *  denominación como crédito). Una sola por venta (reemplaza la previa). */
   agregarGiftCard: (input: { nombre: string; monto: string }) => void;
@@ -227,6 +239,21 @@ export const useCarrito = create<CarritoState>()(
         no_registrado: true,
       };
       return { items: [...st.items, nuevo] };
+    }),
+
+  ponerCobroEspecial: (opcion, cantidad) =>
+    setItems((st) => {
+      const key = llaveCobroEspecial(opcion.id);
+      if (!Number.isInteger(cantidad) || cantidad <= 0) {
+        return { items: st.items.filter((i) => i.key !== key) };
+      }
+      // Línea nueva con el nombre y los precios vigentes de la opción. El
+      // menudeo o el mayoreo lo pone `aplicarPreciosCarrito` (vía setItems)
+      // según las piezas del ticket.
+      const nueva: CarritoItem = { key, ...lineaCobroEspecial(opcion, cantidad) };
+      return st.items.some((i) => i.key === key)
+        ? { items: st.items.map((i) => (i.key === key ? nueva : i)) }
+        : { items: [...st.items, nueva] };
     }),
 
   agregarGiftCard: ({ nombre, monto }) =>
@@ -379,6 +406,7 @@ export function aVentaArticulo(it: CarritoItem): VentaArticulo {
     descuentoBase: _b,
     precioMenudeo: _pm,
     menudeoBase: _mb,
+    menudeoMinPz: _mm,
     ...rest
   } = it;
   return rest;

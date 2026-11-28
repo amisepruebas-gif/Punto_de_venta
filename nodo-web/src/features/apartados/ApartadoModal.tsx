@@ -62,6 +62,7 @@ export function ApartadoModal({ open, onClose, onSuccess }: Props) {
             descuentoBase: _b,
             precioMenudeo: _pm,
             menudeoBase: _mb,
+            menudeoMinPz: _mm,
             ...rest
           }) => rest,
         ),

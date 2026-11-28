@@ -27,6 +27,10 @@ type Aggregado = {
   porVariacion: Map<string, DetalleVariacion>;
 };
 
+/** Clave de un cobro especial de mayoreo en el agregado (no es un id de
+ *  artículo). */
+const PREFIJO_ESPECIAL = "especial:";
+
 export function MasVendidosPage() {
   const [rango, setRango] = useState<Rango>(30);
   const [expandidas, setExpandidas] = useState<Set<string>>(new Set());
@@ -52,16 +56,22 @@ export function MasVendidosPage() {
         // Monto COBRADO (promo, mayoreo y 3x2), no el precio de lista.
         const monto = subtotalLinea(art);
 
-        let agg = map.get(art.id);
+        // Los cobros especiales de mayoreo tampoco son artículos (comparten
+        // el id "00000000" con los no registrados): cada opción va en su
+        // propio renglón, con su alias.
+        const clave = art.cobroEspecialId
+          ? `${PREFIJO_ESPECIAL}${art.cobroEspecialId}`
+          : art.id;
+        let agg = map.get(clave);
         if (!agg) {
           agg = {
-            id: art.id,
+            id: clave,
             nombre: art.nombrePublico,
             cantidad: 0,
             monto: 0,
             porVariacion: new Map(),
           };
-          map.set(art.id, agg);
+          map.set(clave, agg);
         }
         agg.cantidad += cant;
         agg.monto += monto;
@@ -206,7 +216,9 @@ function FilaPadre({
           )}
         </td>
         <td className="px-2 py-2 text-muted-foreground">{rank}</td>
-        <td className="px-4 py-2 font-mono text-xs">{agg.id}</td>
+        <td className="px-4 py-2 font-mono text-xs">
+          {agg.id.startsWith(PREFIJO_ESPECIAL) ? "Cobro especial" : agg.id}
+        </td>
         <td className="px-4 py-2">{agg.nombre}</td>
         <td className="px-4 py-2 text-right font-semibold">{agg.cantidad}</td>
         <td className="px-4 py-2 text-right">${agg.monto.toFixed(0)}</td>

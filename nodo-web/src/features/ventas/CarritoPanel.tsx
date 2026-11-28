@@ -9,7 +9,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { PIEZAS_MAYOREO } from "@shared";
+import { piezasParaMayoreo } from "@shared";
 import { useCarrito, subtotalItem } from "./carritoStore";
 
 /**
@@ -252,7 +252,7 @@ function CarritoRow({ itemKey }: { itemKey: string }) {
           />
         ) : (
           <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted text-[11px] font-semibold text-muted-foreground">
-            {it.no_registrado ? "NR" : it.descripcion || "—"}
+            {it.no_registrado ? "NR" : it.cobroEspecialId ? "ESP" : it.descripcion || "—"}
           </div>
         )}
 
@@ -270,6 +270,14 @@ function CarritoRow({ itemKey }: { itemKey: string }) {
             {it.no_registrado && (
               <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-[11px] font-bold text-rose-800">
                 NR
+              </span>
+            )}
+            {it.cobroEspecialId && (
+              <span
+                className="rounded bg-aviso-suave px-1.5 py-0.5 text-[11px] font-bold text-aviso"
+                title="Cobro especial: sin artículo, no descuenta existencias"
+              >
+                ESPECIAL
               </span>
             )}
             {it.talla && (
@@ -388,7 +396,7 @@ function CarritoRow({ itemKey }: { itemKey: string }) {
           {it.menudeoAply && (
             <p
               className="text-[11px] font-bold uppercase text-aviso"
-              title={`Menos de ${PIEZAS_MAYOREO} piezas en el ticket`}
+              title={`Menos de ${piezasParaMayoreo(it)} piezas en el ticket`}
             >
               Menudeo
             </p>

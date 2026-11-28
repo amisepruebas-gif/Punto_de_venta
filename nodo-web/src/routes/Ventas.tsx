@@ -18,6 +18,8 @@ import {
 import { CarritoPanel } from "@/features/ventas/CarritoPanel";
 import { PagoFooter, type CobrarPayload } from "@/features/ventas/PagoFooter";
 import { NoRegistradoModal } from "@/features/ventas/NoRegistradoModal";
+import { CobroEspecialModal } from "@/features/cobrosEspeciales/CobroEspecialModal";
+import { useCobrosEspeciales } from "@/features/cobrosEspeciales/useCobrosEspeciales";
 import { ConfirmarVentaModal } from "@/features/ventas/ConfirmarVentaModal";
 import { ConfirmarSalidaModal } from "@/features/ventas/ConfirmarSalidaModal";
 import { CorteModal } from "@/features/cortes/CorteModal";
@@ -63,6 +65,7 @@ import {
   Settings,
   Tag,
   Truck,
+  Zap,
 } from "lucide-react";
 import { useResurtidosPendientesCount } from "@/features/resurtidos/useResurtidosPendientesCount";
 import { useImpresorasSucursal } from "@/features/etiquetas/etiquetasPrecioService";
@@ -217,6 +220,9 @@ export function Ventas() {
   const navigate = useNavigate();
   const { negocioId, sucursalId, nodoId, session } = useNodoSession();
   const { sucursal } = useSucursal();
+  // Cobros especiales: solo la caja de mayoreo los pide (y los deja en su
+  // caché para cuando no haya internet).
+  const cobrosEspeciales = useCobrosEspeciales(!!sucursal?.modoMayoreo);
   const { corte } = useCorteActivo();
   const { limpiar, items, agregar } = useCarrito();
   const { byId: articulosById } = useArticulos();
@@ -253,6 +259,7 @@ export function Ventas() {
   const [pinOpen, setPinOpen] = useState(false);
   const { pin: pinRegistros } = usePinVentas(negocioId);
   const [noRegOpen, setNoRegOpen] = useState(false);
+  const [especialOpen, setEspecialOpen] = useState(false);
   const [preRegOpen, setPreRegOpen] = useState(false);
   const [giftOpen, setGiftOpen] = useState(false);
   const [recargaOpen, setRecargaOpen] = useState(false);
@@ -394,6 +401,10 @@ export function Ventas() {
         setNoRegOpen(false);
         return true;
       }
+      if (especialOpen) {
+        setEspecialOpen(false);
+        return true;
+      }
       if (ticketModalOpen) {
         setTicketModalOpen(false);
         return true;
@@ -424,6 +435,7 @@ export function Ventas() {
       corteOpen,
       apartarOpen,
       noRegOpen,
+      especialOpen,
       ticketModalOpen,
       preview,
       overlayShow,
@@ -1513,6 +1525,16 @@ export function Ventas() {
                   }}
                 />
               )}
+              {/* Cobro especial: solo en las cajas de mayoreo (ocupa el lugar
+                  que ahí deja libre el menú de puntos y regalo). */}
+              {sucursal?.modoMayoreo && (
+                <BotonAccion
+                  icono={Zap}
+                  etiqueta="Cobro especial"
+                  onClick={() => setEspecialOpen(true)}
+                  ariaLabel="Cobro especial de mayoreo"
+                />
+              )}
               <BotonAccion
                 icono={MessageSquare}
                 etiqueta="Chat"
@@ -1600,6 +1622,12 @@ export function Ventas() {
       />
 
       <NoRegistradoModal open={noRegOpen} onClose={() => setNoRegOpen(false)} />
+      <CobroEspecialModal
+        open={especialOpen}
+        onClose={() => setEspecialOpen(false)}
+        cobros={cobrosEspeciales.cobros}
+        loading={cobrosEspeciales.loading}
+      />
       <ConfirmarSalidaModal
         open={salidaOpen}
         onCancel={() => setSalidaOpen(false)}

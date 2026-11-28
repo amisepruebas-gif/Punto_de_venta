@@ -602,13 +602,22 @@ function ArticuloRow({
         </button>
       ) : (
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded bg-muted text-[9px] text-muted-foreground">
-          {a.descripcion || "—"}
+          {a.cobroEspecialId ? "ESP" : a.descripcion || "—"}
         </div>
       )}
       <div className="min-w-0 flex-1 leading-tight">
         <p className="truncate text-xs font-semibold">{a.nombrePublico}</p>
         <p className="truncate text-[10px] text-muted-foreground">
-          {a.subvariacionCodigo ? (
+          {a.cobroEspecialId ? (
+            // Cobro especial de mayoreo: sin artículo ni existencias (su id
+            // es el comodín "00000000"); responde quien estaba en turno.
+            <span
+              className="font-semibold text-amber-800"
+              title="Sin artículo: no descuenta existencias. Responsable: quien estaba en turno."
+            >
+              COBRO ESPECIAL
+            </span>
+          ) : a.subvariacionCodigo ? (
             <span className="font-mono">{a.subvariacionCodigo}</span>
           ) : (
             <>
@@ -631,6 +640,9 @@ function ArticuloRow({
           )}
           {a.mayoreoAply && (
             <span className="ml-1 font-semibold text-orange-700">MAYOREO</span>
+          )}
+          {a.menudeoAply && (
+            <span className="ml-1 font-semibold text-amber-800">MENUDEO</span>
           )}
         </p>
         <p className="text-sm font-bold tabular-nums">${subtotal}</p>

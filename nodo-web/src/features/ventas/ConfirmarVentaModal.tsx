@@ -200,8 +200,11 @@ export function ConfirmarVentaModal({ data, onCancel, onConfirm }: Props) {
                   !!a.descuento && precioFinal !== precioBase;
                 // La línea gift comparte el id "00000000" pero NO es "no
                 // registrado" (tiene nombre propio y es un pago real) → excluir.
+                // Tampoco el cobro especial de mayoreo (lleva su alias).
                 const isNoReg =
-                  (a.id === "00000000" || a.id === "0") && !a.giftCard;
+                  (a.id === "00000000" || a.id === "0") &&
+                  !a.giftCard &&
+                  !a.cobroEspecialId;
                 // El carrito ya pone la variación en `nombrePublico`: solo
                 // se agrega si no viene, para no repetirla.
                 const nombre =
@@ -220,6 +223,11 @@ export function ConfirmarVentaModal({ data, onCancel, onConfirm }: Props) {
                         {isNoReg && (
                           <span className="ml-1 rounded-sm border border-rose-700/50 px-1 text-[9px] font-bold text-rose-700">
                             NR
+                          </span>
+                        )}
+                        {a.cobroEspecialId && (
+                          <span className="ml-1 rounded-sm border border-amber-700/50 px-1 text-[9px] font-bold text-amber-800">
+                            ESPECIAL
                           </span>
                         )}
                       </span>

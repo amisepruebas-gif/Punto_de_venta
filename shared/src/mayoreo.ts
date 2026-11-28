@@ -251,6 +251,10 @@ export type LineaMayoreo = {
   /** Mientras el menudeo está aplicado: el precio y la promo que la línea
    *  tenía antes; se restauran al juntar `PIEZAS_MAYOREO` piezas. */
   menudeoBase?: { precio: string; descuento?: string };
+  /** Piezas del ticket desde las que la línea deja el menudeo. Solo lo traen
+   *  los cobros especiales (cada opción dice desde cuántas); sin él vale
+   *  `PIEZAS_MAYOREO`. */
+  menudeoMinPz?: number;
   aply_3x2?: string;
   desmarcado?: boolean;
   giftCard?: boolean;
@@ -400,11 +404,23 @@ function conMenudeo<T extends LineaMayoreo>(l: T): T {
  * Las líneas sin precio menudeo (artículos que no son «Solo mayoreo», no
  * registradas, regalo) se cobran como siempre. Las líneas que no cambian se
  * devuelven con la misma instancia.
+ *
+ * Un cobro especial trae su propio mínimo (`menudeoMinPz`): deja el menudeo
+ * cuando el ticket junta esas piezas, no `PIEZAS_MAYOREO`.
  */
 export function aplicarPreciosCarrito<T extends LineaMayoreo>(items: T[]): T[] {
   const piezas = piezasDelTicket(items);
-  const menudeo = piezas > 0 && piezas < PIEZAS_MAYOREO;
   return aplicarEscalones(
-    items.map((l) => (menudeo && aplicaMenudeo(l) ? conMenudeo(l) : sinMenudeo(l))),
+    items.map((l) =>
+      piezas > 0 && piezas < piezasParaMayoreo(l) && aplicaMenudeo(l)
+        ? conMenudeo(l)
+        : sinMenudeo(l),
+    ),
   );
+}
+
+/** Piezas del ticket desde las que una línea ya no se cobra a menudeo. */
+export function piezasParaMayoreo(l: Pick<LineaMayoreo, "menudeoMinPz">): number {
+  const n = Number(l.menudeoMinPz);
+  return Number.isInteger(n) && n >= 2 ? n : PIEZAS_MAYOREO;
 }

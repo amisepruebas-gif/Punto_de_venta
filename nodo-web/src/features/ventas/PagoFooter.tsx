@@ -23,7 +23,7 @@ import {
   useConfigCashbackMayoreoCaja,
 } from "@/features/cashbackMayoreo/cashbackMayoreoStore";
 import {
-  PIEZAS_MAYOREO,
+  piezasParaMayoreo,
   ganadoCentavos,
   telefonosIguales,
   type MovimientoPago,
@@ -418,10 +418,22 @@ export function PagoFooter({ onCobrar, resetSignal }: Props) {
         "Hay artículos desmarcados: desliza la fila a la derecha para marcarlos o a la izquierda para quitarlos.",
     });
   }
-  if (itemsActivos.some((it) => it.menudeoAply)) {
+  // Líneas a precio menudeo. Casi siempre comparten el mínimo (3 piezas);
+  // un cobro especial puede traer otro, y entonces el aviso no dice número.
+  const minimosMenudeo = new Set(
+    itemsActivos.filter((it) => it.menudeoAply).map(piezasParaMayoreo),
+  );
+  if (minimosMenudeo.size === 1) {
+    const [min] = [...minimosMenudeo];
     avisos.push({
       tono: "aviso",
-      texto: `Menos de ${PIEZAS_MAYOREO} piezas: precio menudeo. Desde ${PIEZAS_MAYOREO} piezas se cobra a precio de mayoreo.`,
+      texto: `Menos de ${min} piezas: precio menudeo. Desde ${min} piezas se cobra a precio de mayoreo.`,
+    });
+  } else if (minimosMenudeo.size > 1) {
+    avisos.push({
+      tono: "aviso",
+      texto:
+        "Hay líneas a precio menudeo: les faltan piezas en el ticket para el precio de mayoreo.",
     });
   }
   if (error) avisos.push({ tono: "error", texto: error });

@@ -494,6 +494,11 @@ export type VentaArticulo = {
    *  `PIEZAS_MAYOREO` piezas en una caja de mayoreo). El precio cobrado va
    *  en `precio`. */
   menudeoAply?: string;
+  /** Id del cobro especial (`CobroEspecial.id`) cuando la línea salió de una
+   *  opción rápida de la caja de mayoreo: no es un artículo (usa id
+   *  "00000000", no mueve existencias) y `nombrePublico` lleva su alias. El
+   *  responsable es quien estaba en turno (`Venta.enTurno`). */
+  cobroEspecialId?: string;
 };
 
 export type MovimientoPago =
@@ -1078,6 +1083,33 @@ export type PrecioMayoreoNivel = {
 export type PreciosMayoreo = {
   categorias?: { [categoriaId: string]: PrecioMayoreoNivel };
   subcategorias?: { [subcategoriaId: string]: PrecioMayoreoNivel };
+};
+
+// ---------- Mayoreo: cobros especiales de la caja ----------
+/**
+ * Opción rápida de cobro de la caja de mayoreo: un alias y dos precios, sin
+ * estar ligada a ningún artículo (no descuenta existencias). La crea admin;
+ * en la caja se elige, se pone la cantidad y sale el total.
+ */
+export type CobroEspecial = {
+  id: string;
+  /** Alias: lo que ve la caja y lo que sale en el ticket. */
+  nombre: string;
+  /** Precio por pieza de mayoreo: desde `minPz` piezas en el ticket. */
+  precio: number;
+  /** Precio por pieza con menos de `minPz` piezas. Mayor que `precio`. */
+  menudeo: number;
+  /** Piezas del ticket (sumando todo) desde las que se cobra `precio`. */
+  minPz: number;
+  /** Las apagadas no salen en la caja. */
+  activo: boolean;
+  /** Milisegundos de cuando se creó: ordena la lista. */
+  creado?: number;
+};
+
+/** `datos_web_new_version/_cobrosEspeciales` (solo admin lo escribe). */
+export type CobrosEspeciales = {
+  opciones?: { [id: string]: CobroEspecial };
 };
 
 export type DireccionMovimientoExistencias = "bodega_a_tienda" | "tienda_a_bodega";

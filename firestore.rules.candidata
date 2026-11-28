@@ -178,13 +178,15 @@ service cloud.firestore {
       // El folio de Fabricacion (_contadorFabricacion) y el contador de etiquetas
       // de lote (_contadorEtiquetasLote) solo los avanza admin. Los precios de
       // mayoreo por categoría y subcategoría (_preciosMayoreo) solo los escribe
-      // admin: de ahí sale el precio de los artículos «Solo mayoreo».
+      // admin: de ahí sale el precio de los artículos «Solo mayoreo». Igual los
+      // cobros especiales de la caja de mayoreo (_cobrosEspeciales): la caja
+      // solo los lee y cobra con esos precios.
       match /datos_web_new_version/{k} {
         allow read: if miembro(nid);
         allow write: if esAdmin(nid)
           || ((esNodo(nid) || esMercanciaEscribe(nid))
               && k != '_contadorFabricacion' && k != '_contadorEtiquetasLote'
-              && k != '_preciosMayoreo');
+              && k != '_preciosMayoreo' && k != '_cobrosEspeciales');
         // El programa de una impresora (acceso `imprimir`) aparta números de
         // etiquetas de lote al tomar una orden: sube el contador (de a lo más
         // 300) SOLO junto con esa orden. En la misma escritura la orden

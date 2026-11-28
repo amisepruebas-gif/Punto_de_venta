@@ -108,7 +108,9 @@ export function TicketModal({ venta, onClose }: Props) {
             const precioBase = Number(a.precio) || 0;
             const precioFinal = Number(a.descuento) || precioBase;
             // La gift comparte id "00000000" pero NO es "no registrado" → excluir.
-            const isNoReg = (a.id === "00000000" || a.id === "0") && !a.giftCard;
+            // Tampoco el cobro especial de mayoreo (lleva su alias).
+            const isNoReg =
+              (a.id === "00000000" || a.id === "0") && !a.giftCard && !a.cobroEspecialId;
             const tieneDescuento = !!a.descuento && precioFinal !== precioBase;
             return (
               <li
@@ -124,6 +126,11 @@ export function TicketModal({ venta, onClose }: Props) {
                     {isNoReg && (
                       <span className="rounded bg-rose-500/15 px-1 py-0 text-[9px] font-bold text-rose-700">
                         NR
+                      </span>
+                    )}
+                    {a.cobroEspecialId && (
+                      <span className="rounded bg-amber-500/15 px-1 py-0 text-[9px] font-bold text-amber-800">
+                        ESPECIAL
                       </span>
                     )}
                     {a.talla && (
