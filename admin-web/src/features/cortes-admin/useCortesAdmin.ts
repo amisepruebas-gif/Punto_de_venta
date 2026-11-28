@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   collection,
   collectionGroup,
@@ -48,16 +48,24 @@ export function useCortesDia(
   const [state, setState] = useState<State>({ ...VACIO, loading: true });
   const [vez, setVez] = useState(0);
   const recargar = useCallback(() => setVez((n) => n + 1), []);
+  /** Sucursal y día de lo que hay en pantalla. */
+  const vista = useRef("");
 
   const { y, m, d } = ymdMX(date);
 
   useEffect(() => {
     if (!negocioId || !sucursalId) {
+      vista.current = "";
       setState(VACIO);
       return;
     }
     let cancelled = false;
-    setState((s) => ({ ...s, loading: true }));
+    // Otra sucursal u otro día: se quita lo que había (no es de esta vista).
+    // «Actualizar» sobre la misma vista lo deja mientras llega lo nuevo.
+    const clave = `${negocioId}|${sucursalId}|${y}-${m}-${d}`;
+    const otraVista = vista.current !== clave;
+    vista.current = clave;
+    setState((s) => (otraVista ? { ...VACIO, loading: true } : { ...s, loading: true }));
 
     (async () => {
       try {

@@ -82,7 +82,8 @@ export function CortesPage() {
           <Input
             type="date"
             value={fecha}
-            onChange={(e) => setFecha(e.target.value)}
+            // Al borrar la fecha el campo queda vacío: se conserva la anterior.
+            onChange={(e) => e.target.value && setFecha(e.target.value)}
           />
         </div>
       </div>
