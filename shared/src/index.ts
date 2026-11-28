@@ -21,3 +21,4 @@ export * from "./tspl";
 export * from "./cashbackMayoreo";
 export * from "./articuloMayoreo";
 export * from "./cobroEspecial";
+export * from "./corte";

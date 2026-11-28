@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   collection,
   collectionGroup,
@@ -8,30 +8,52 @@ import {
 } from "firebase/firestore";
 import { db } from "@/firebase/config";
 import { useNegocio } from "@/hooks/useNegocio";
-import { paths, ymdMX, type Corte } from "@shared";
+import {
+  paths,
+  sumarVentasDeCorte,
+  ymdMX,
+  type Corte,
+  type TotalesCorte,
+  type Venta,
+} from "@shared";
 
 type State = {
   cortes: Corte[];
+  /**
+   * Lo que llevan vendido los cortes que siguen abiertos, por `corteId`: la
+   * caja solo guarda los totales al cerrar. `null` si no se pudieron leer
+   * las ventas.
+   */
+  alMomento: Record<string, TotalesCorte> | null;
+  /** Cuándo se leyó lo que se muestra. */
+  leido: Date | null;
   loading: boolean;
 };
+
+const VACIO: State = { cortes: [], alMomento: {}, leido: null, loading: false };
 
 /**
  * Lee cortes del día seleccionado para una sucursal. Para MVP admin, enfoque
  * por día + sucursal (el historial largo requeriría collectionGroup con
  * índice adicional; se añade cuando haga falta).
+ *
+ * Si alguno sigue abierto, lee también las ventas de ese día para dar sus
+ * totales al momento. `recargar` vuelve a leer todo.
  */
 export function useCortesDia(
   sucursalId: string | null,
   date: Date,
-): State {
+): State & { recargar: () => void } {
   const { negocioId } = useNegocio();
-  const [state, setState] = useState<State>({ cortes: [], loading: true });
+  const [state, setState] = useState<State>({ ...VACIO, loading: true });
+  const [vez, setVez] = useState(0);
+  const recargar = useCallback(() => setVez((n) => n + 1), []);
 
   const { y, m, d } = ymdMX(date);
 
   useEffect(() => {
     if (!negocioId || !sucursalId) {
-      setState({ cortes: [], loading: false });
+      setState(VACIO);
       return;
     }
     let cancelled = false;
@@ -49,18 +71,40 @@ export function useCortesDia(
         arr.sort((a, b) =>
           (b.fecha_inicio ?? "").localeCompare(a.fecha_inicio ?? ""),
         );
-        if (!cancelled) setState({ cortes: arr, loading: false });
+
+        let alMomento: State["alMomento"] = {};
+        const abiertos = arr.filter((c) => c.estado !== "corte_finalizado");
+        if (abiertos.length > 0) {
+          try {
+            const vs = await getDocs(
+              collection(
+                db,
+                `${paths.ventaDia(negocioId, sucursalId, y, m, d)}/items`,
+              ),
+            );
+            const ventas = vs.docs.map((v) => v.data() as Venta);
+            for (const c of abiertos) {
+              alMomento[c.corteId] = sumarVentasDeCorte(c, ventas);
+            }
+          } catch (err) {
+            console.error("useCortesDia: no se pudieron leer las ventas:", err);
+            alMomento = null;
+          }
+        }
+        if (!cancelled) {
+          setState({ cortes: arr, alMomento, leido: new Date(), loading: false });
+        }
       } catch (err) {
         console.error("useCortesDia error:", err);
-        if (!cancelled) setState({ cortes: [], loading: false });
+        if (!cancelled) setState(VACIO);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [negocioId, sucursalId, y, m, d]);
+  }, [negocioId, sucursalId, y, m, d, vez]);
 
-  return state;
+  return { ...state, recargar };
 }
 
 /** Cortes "en curso" en vivo para el dashboard. */

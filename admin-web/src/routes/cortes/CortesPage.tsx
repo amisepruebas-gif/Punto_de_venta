@@ -1,10 +1,23 @@
 import { useEffect, useState } from "react";
-import { ScrollText } from "lucide-react";
+import { RefreshCw, ScrollText } from "lucide-react";
 import { useSucursales } from "@/features/sucursales/useSucursales";
 import { useCortesDia } from "@/features/cortes-admin/useCortesAdmin";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import type { Corte } from "@shared";
+import {
+  resumenDeCorte,
+  ymdPaddedMX,
+  type Corte,
+  type TotalesCorte,
+} from "@shared";
+
+const horaCorta = new Intl.DateTimeFormat("es-MX", {
+  timeZone: "America/Mexico_City",
+  hour: "numeric",
+  minute: "2-digit",
+  hour12: true,
+});
 
 export function CortesPage() {
   const { sucursales } = useSucursales();
@@ -16,18 +29,37 @@ export function CortesPage() {
       setSucursalId(sucursales[0].sucursalId);
     }
   }, [sucursales, sucursalId]);
-  const [fecha, setFecha] = useState(() => new Date().toISOString().slice(0, 10));
+  // El día de HOY en México: con la fecha UTC, después de las 6 pm la página
+  // abría en el día siguiente y decía «Sin cortes».
+  const [fecha, setFecha] = useState(() => ymdPaddedMX());
 
-  const fechaDate = new Date(fecha + "T12:00:00");
-  const { cortes, loading } = useCortesDia(sucursalId, fechaDate);
+  // Mediodía de México de ese día, para que caiga en el mismo día aunque
+  // quien mira esté en otra zona horaria.
+  const fechaDate = new Date(fecha + "T12:00:00-06:00");
+  const { cortes, alMomento, leido, loading, recargar } = useCortesDia(
+    sucursalId,
+    fechaDate,
+  );
+  const hayAbiertos = cortes.some((c) => c.estado !== "corte_finalizado");
 
   return (
     <div className="container max-w-4xl space-y-4 py-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">Cortes de caja</h1>
-        <p className="text-sm text-muted-foreground">
-          Historial por sucursal y día
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Cortes de caja</h1>
+          <p className="text-sm text-muted-foreground">
+            Historial por sucursal y día
+          </p>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={recargar}
+          disabled={loading || !sucursalId}
+        >
+          <RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+          Actualizar
+        </Button>
       </div>
 
       <div className="grid gap-3 rounded-lg border bg-card p-4 md:grid-cols-2">
@@ -55,7 +87,7 @@ export function CortesPage() {
         </div>
       </div>
 
-      {loading ? (
+      {loading && cortes.length === 0 ? (
         <p className="py-8 text-center text-sm text-muted-foreground">
           Cargando…
         </p>
@@ -68,8 +100,19 @@ export function CortesPage() {
         </div>
       ) : (
         <div className="space-y-3">
+          {hayAbiertos && leido && (
+            <p className="text-xs text-muted-foreground" data-leido>
+              Los cortes en curso muestran lo vendido hasta las{" "}
+              {horaCorta.format(leido)} (toca «Actualizar» para verlo al momento).
+            </p>
+          )}
           {cortes.map((c) => (
-            <CorteCard key={c.corteId} corte={c} />
+            <CorteCard
+              key={c.corteId}
+              corte={c}
+              alMomento={alMomento?.[c.corteId]}
+              sinVentas={alMomento === null}
+            />
           ))}
         </div>
       )}
@@ -77,9 +120,24 @@ export function CortesPage() {
   );
 }
 
-function CorteCard({ corte }: { corte: Corte }) {
+function CorteCard({
+  corte,
+  alMomento,
+  sinVentas,
+}: {
+  corte: Corte;
+  /** Lo que llevan sus ventas, si el corte sigue abierto. */
+  alMomento?: TotalesCorte;
+  /** No se pudieron leer las ventas del día. */
+  sinVentas: boolean;
+}) {
+  const cerrado = corte.estado === "corte_finalizado";
+  const r = resumenDeCorte(corte, alMomento);
+  // Abierto y sin ventas leídas: lo guardado son ceros que no dicen nada.
+  const sinDato = !cerrado && sinVentas;
+  const pesos = (n: number) => (sinDato ? "—" : `$${n.toFixed(0)}`);
   return (
-    <div className="rounded-lg border bg-card p-4">
+    <div className="rounded-lg border bg-card p-4" data-corte={corte.corteId}>
       <div className="flex items-start justify-between gap-2">
         <div>
           <h3 className="font-semibold">{corte.nombre_corte}</h3>
@@ -93,29 +151,42 @@ function CorteCard({ corte }: { corte: Corte }) {
         </div>
         <span
           className={
-            corte.estado === "corte_finalizado"
+            cerrado
               ? "rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary"
               : "rounded-full bg-amber-500/10 px-2 py-0.5 text-xs text-amber-700"
           }
         >
-          {corte.estado === "corte_finalizado" ? "Cerrado" : "En curso"}
+          {cerrado ? "Cerrado" : "En curso"}
         </span>
       </div>
-      <div className="mt-3 grid grid-cols-2 gap-1 text-sm sm:grid-cols-4">
-        <Kpi label="Efectivo" value={corte.totalEfectivo} />
-        <Kpi label="Transferencia" value={corte.totalTransferencia} />
-        <Kpi label="Tarjeta" value={corte.totalTarjeta} />
-        <Kpi label="Total" value={corte.totalGeneral} strong />
+      <div className="mt-3 grid grid-cols-2 gap-1 text-sm sm:grid-cols-3">
+        <Kpi nombre="fondo" label="Fondo inicial" value={`$${r.fondo.toFixed(0)}`} />
+        <Kpi nombre="efectivo" label="Efectivo (ventas)" value={pesos(r.efectivo)} />
+        <Kpi nombre="transferencia" label="Transferencia" value={pesos(r.transferencia)} />
+        <Kpi nombre="tarjeta" label="Tarjeta" value={pesos(r.tarjeta)} />
+        <Kpi nombre="total" label="Total ventas" value={pesos(r.total)} strong />
+        <Kpi nombre="esperado" label="Esperado en caja" value={pesos(r.esperado)} strong />
       </div>
+      {!cerrado && (
+        <p className="mt-2 text-xs text-muted-foreground" data-nota>
+          {sinDato
+            ? "No se pudieron leer las ventas de este corte. Toca «Actualizar»."
+            : alMomento
+              ? `Al momento: ${alMomento.ventas} ${alMomento.ventas === 1 ? "venta" : "ventas"}. Los totales quedan guardados al cerrar el corte.`
+              : "Los totales quedan guardados al cerrar el corte."}
+        </p>
+      )}
     </div>
   );
 }
 
 function Kpi({
+  nombre,
   label,
   value,
   strong,
 }: {
+  nombre: string;
   label: string;
   value: string;
   strong?: boolean;
@@ -123,10 +194,11 @@ function Kpi({
   return (
     <div
       className={`rounded-md ${strong ? "bg-primary/10" : "bg-muted/50"} p-2`}
+      data-kpi={nombre}
     >
       <p className="text-xs text-muted-foreground">{label}</p>
       <p className={`text-base ${strong ? "font-bold" : "font-semibold"}`}>
-        ${value}
+        {value}
       </p>
     </div>
   );
