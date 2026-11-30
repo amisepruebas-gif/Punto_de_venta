@@ -19,15 +19,28 @@ type State = {
 
 const SIN_LEER: State = { corte: null, ymd: null, loading: true };
 
-/** Escucha en tiempo real si el nodo tiene un corte_enCurso hoy. */
+/**
+ * Escucha en tiempo real el corte en curso del nodo: el de hoy, o el de un día
+ * anterior que se quedó abierto en esta misma sesión de la app.
+ */
 export function useCorteActivo(): State {
   const { negocioId, sucursalId, nodoId } = useNodoSession();
-  // El día se sigue en vivo. Fijo al cargar, una caja que llevaba abierta
-  // desde otro día seguía escuchando los cortes de ESE día: no veía el que
-  // acababa de abrir y volvía a ofrecer «Iniciar corte» (30-nov-2026: tres
-  // cortes en ocho minutos en la misma caja).
-  const { y, m, d } = useDiaMX();
+  const hoy = useDiaMX();
+  // El día que se escucha. Fijo al cargar, una caja que llevaba abierta desde
+  // otro día seguía escuchando los cortes de ESE día para siempre: no veía el
+  // que acababa de abrir y volvía a ofrecer «Iniciar corte» (30-nov-2026:
+  // tres cortes en ocho minutos en la misma caja).
+  const [dia, setDia] = useState(hoy);
   const [state, setState] = useState<State>(SIN_LEER);
+  const { y, m, d } = dia;
+
+  // Al cambiar el día se pasa al de hoy, salvo que siga abierto un corte del
+  // día que se escuchaba (se olvidó cerrarlo): ese se sigue mostrando para
+  // poder cerrarlo, y al cerrarlo se pasa al de hoy.
+  const otroDia = hoy.y !== y || hoy.m !== m || hoy.d !== d;
+  useEffect(() => {
+    if (otroDia && !state.loading && !state.corte) setDia(hoy);
+  }, [otroDia, state.loading, state.corte, hoy]);
 
   useEffect(() => {
     if (!negocioId || !sucursalId || !nodoId) return;
