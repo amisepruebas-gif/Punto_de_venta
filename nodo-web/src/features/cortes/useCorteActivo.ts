@@ -8,7 +8,8 @@ import {
 import { db } from "@/firebase/config";
 import { trackSnapshot } from "@/lib/firestoreStats";
 import { useNodoSession } from "@/hooks/useNodoSession";
-import { paths, ymdMX, type Corte } from "@shared";
+import { useDiaMX } from "@/hooks/useDiaMX";
+import { paths, type Corte } from "@shared";
 
 type State = {
   corte: Corte | null;
@@ -16,18 +17,22 @@ type State = {
   loading: boolean;
 };
 
+const SIN_LEER: State = { corte: null, ymd: null, loading: true };
+
 /** Escucha en tiempo real si el nodo tiene un corte_enCurso hoy. */
 export function useCorteActivo(): State {
   const { negocioId, sucursalId, nodoId } = useNodoSession();
-  const [state, setState] = useState<State>({
-    corte: null,
-    ymd: null,
-    loading: true,
-  });
+  // El día se sigue en vivo. Fijo al cargar, una caja que llevaba abierta
+  // desde otro día seguía escuchando los cortes de ESE día: no veía el que
+  // acababa de abrir y volvía a ofrecer «Iniciar corte» (30-nov-2026: tres
+  // cortes en ocho minutos en la misma caja).
+  const { y, m, d } = useDiaMX();
+  const [state, setState] = useState<State>(SIN_LEER);
 
   useEffect(() => {
     if (!negocioId || !sucursalId || !nodoId) return;
-    const { y, m, d } = ymdMX();
+    // Lo que había era de otro día o de otra caja: ya no es el corte activo.
+    setState(SIN_LEER);
     const itemsRef = collection(
       db,
       `${paths.corteDia(negocioId, sucursalId, y, m, d)}/items`,
@@ -61,7 +66,7 @@ export function useCorteActivo(): State {
       },
     );
     return unsub;
-  }, [negocioId, sucursalId, nodoId]);
+  }, [negocioId, sucursalId, nodoId, y, m, d]);
 
   return state;
 }

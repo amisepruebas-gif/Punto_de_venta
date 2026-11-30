@@ -97,6 +97,19 @@ export function sumarVentasDeCorte(
   return t;
 }
 
+/**
+ * Lo que dice la caja cuando ya tiene un corte abierto hoy y se intenta abrir
+ * otro: desde qué hora está abierto y con qué fondo.
+ */
+export function avisoCorteYaAbierto(
+  corte: Pick<Corte, "fecha_inicio" | "fondoInicial">,
+): string {
+  const hora = /(\d{1,2}:\d{2})(?::\d{2})?\s*$/.exec(corte.fecha_inicio ?? "")?.[1];
+  const fondo = Number(corte.fondoInicial ?? "0") || 0;
+  const detalle = hora ? ` (desde las ${hora}, fondo $${fondo})` : "";
+  return `Esta caja ya tiene un corte abierto hoy${detalle}. No se abrió otro.`;
+}
+
 /** Los números de un corte listos para mostrar. */
 export type ResumenCorte = {
   /** Fondo con el que abrió la caja. No es venta. */

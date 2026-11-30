@@ -1,7 +1,7 @@
 import {
   collection,
   doc,
-  getDocs,
+  getDocsFromCache,
   getDocsFromServer,
   query,
   runTransaction,
@@ -23,6 +23,7 @@ import {
   COL_NEGOCIOS,
   COL_DATOS,
   DOC_VENTAS_AC,
+  avisoCorteYaAbierto,
   fechaISO_MX,
   parseFechaFlexible,
   ymdMX,
@@ -39,6 +40,17 @@ import {
  */
 const SIN_INTERNET_FINALIZAR =
   "Sin internet no se puede cerrar el corte: los totales salen de las ventas del servidor. Inténtalo cuando vuelva la conexión.";
+
+/** Esta caja ya tiene un corte en curso hoy: no se abre otro. */
+export class CorteYaAbierto extends Error {
+  /** El corte que ya estaba abierto. */
+  readonly corte: Corte;
+  constructor(corte: Corte) {
+    super(avisoCorteYaAbierto(corte));
+    this.name = "CorteYaAbierto";
+    this.corte = corte;
+  }
+}
 
 export type IniciarCorteInput = {
   negocioId: string;
@@ -72,6 +84,12 @@ export async function iniciarCorte(input: IniciarCorteInput): Promise<Corte> {
   const ymd = ymdPaddedMX(now);
   const corteId = "c_" + generarID();
 
+  // Candado: una caja no abre otro corte mientras tenga uno en curso hoy,
+  // crea lo que crea la pantalla. El 30-nov-2026 una caja que no veía su
+  // corte abrió tres en ocho minutos.
+  const previo = await buscarCorteActivo(negocioId, sucursalId, nodoId, { y, m, d });
+  if (previo.corte) throw new CorteYaAbierto(previo.corte);
+
   const contadorRef = doc(db, paths.contadorDia(negocioId, sucursalId, ymd));
   const corteRef = doc(
     db,
@@ -95,7 +113,9 @@ export async function iniciarCorte(input: IniciarCorteInput): Promise<Corte> {
     usuarioCreador,
   };
 
-  let enLinea = hayRed();
+  // Si el servidor no contestó al buscar el corte abierto, no se le vuelve a
+  // esperar: el corte se guarda en la tablet.
+  let enLinea = hayRed() && !previo.sinServidor;
   if (enLinea) {
     try {
       await conLimite((ctl) =>
@@ -259,27 +279,52 @@ export async function finalizarCorte(input: FinalizarCorteInput): Promise<Corte>
 }
 
 /**
- * Busca el corte en curso del nodo en el día de hoy.
+ * El corte en curso de esta caja en ese día (hoy, si no se dice otro), o null.
+ *
+ * Con red se le pregunta al servidor, con tiempo límite. Sin red, o si el
+ * servidor no contesta, responde lo que la tablet tiene guardado: ahí está
+ * también un corte abierto sin internet que todavía no sube. `sinServidor`
+ * avisa que fue así, para no volver a esperar al servidor enseguida.
  */
 export async function buscarCorteActivo(
   negocioId: string,
   sucursalId: string,
   nodoId: string,
-): Promise<{ corte: Corte; y: string; m: string; d: string } | null> {
-  const { y, m, d } = ymdMX();
-  const itemsRef = collection(
-    db,
-    `${paths.corteDia(negocioId, sucursalId, y, m, d)}/items`,
-  );
+  dia: { y: string; m: string; d: string } = ymdMX(),
+): Promise<{ corte: Corte | null; sinServidor: boolean }> {
   const q = query(
-    itemsRef,
+    collection(
+      db,
+      `${paths.corteDia(negocioId, sucursalId, dia.y, dia.m, dia.d)}/items`,
+    ),
     where("nodoId", "==", nodoId),
     where("estado", "==", "corte_enCurso"),
   );
-  const snap = await getDocs(q);
-  if (snap.empty) return null;
-  const doc0 = snap.docs[0];
-  return { corte: doc0.data() as Corte, y, m, d };
+  let sinServidor = !hayRed();
+  if (!sinServidor) {
+    try {
+      const snap = await conLimite(() => getDocsFromServer(q));
+      return {
+        corte: snap.empty ? null : (snap.docs[0].data() as Corte),
+        sinServidor: false,
+      };
+    } catch (e) {
+      // Sin respuesta: se sigue con lo guardado en la tablet. Cualquier otra
+      // falla de esta consulta tampoco debe impedir abrir el corte.
+      if (esFallaDeRed(e)) sinServidor = true;
+      else console.warn("buscarCorteActivo: no se pudo preguntar al servidor", e);
+    }
+  }
+  try {
+    const snap = await getDocsFromCache(q);
+    return {
+      corte: snap.empty ? null : (snap.docs[0].data() as Corte),
+      sinServidor,
+    };
+  } catch (e) {
+    console.warn("buscarCorteActivo: no se pudo leer lo guardado en la tablet", e);
+    return { corte: null, sinServidor };
+  }
 }
 
 /** Marker — evita tree-shaking agresivo si se importa desde tests. */

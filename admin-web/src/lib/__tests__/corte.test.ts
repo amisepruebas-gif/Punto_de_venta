@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  avisoCorteYaAbierto,
   instanteDeFechaMX,
   resumenDeCorte,
   sumarVentasDeCorte,
@@ -194,5 +195,33 @@ describe("resumenDeCorte", () => {
     expect(resumenDeCorte(viejo, vivo).fondo).toBe(0);
     expect(resumenDeCorte(viejo, vivo).esperado).toBe(3293);
     expect(resumenDeCorte({ ...abierto, fondoInicial: "abc" }).fondo).toBe(0);
+  });
+});
+
+describe("avisoCorteYaAbierto", () => {
+  it("dice desde qué hora está abierto y con qué fondo", () => {
+    expect(
+      avisoCorteYaAbierto({ fecha_inicio: "2026-11-30 12:13:24", fondoInicial: "743" }),
+    ).toBe(
+      "Esta caja ya tiene un corte abierto hoy (desde las 12:13, fondo $743). No se abrió otro.",
+    );
+  });
+
+  it("acepta la hora sin segundos y de una cifra", () => {
+    expect(avisoCorteYaAbierto({ fecha_inicio: "2026-11-30 9:05", fondoInicial: "0" })).toContain(
+      "(desde las 9:05, fondo $0)",
+    );
+  });
+
+  it("un corte viejo sin fondo guardado se avisa con fondo $0", () => {
+    expect(
+      avisoCorteYaAbierto({ fecha_inicio: "2026-11-30 08:00:00", fondoInicial: undefined }),
+    ).toContain("(desde las 08:00, fondo $0)");
+  });
+
+  it("sin una hora que se entienda, avisa sin el detalle", () => {
+    expect(avisoCorteYaAbierto({ fecha_inicio: "", fondoInicial: "50" })).toBe(
+      "Esta caja ya tiene un corte abierto hoy. No se abrió otro.",
+    );
   });
 });
