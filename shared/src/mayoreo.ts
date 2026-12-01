@@ -217,6 +217,19 @@ export function resolverPrecioMenudeo(
   return n;
 }
 
+/** Precio especial (clientes especiales) de un artículo «Solo mayoreo»: el
+ *  número si es válido (mayor que 0 y menor que `precioVenta`); si no,
+ *  `null` (la línea se cobra sin precio especial). */
+export function resolverPrecioEspecial(
+  art: Pick<Articulo, "soloMayoreo" | "precioEspecial" | "precioVenta">,
+): number | null {
+  if (!art.soloMayoreo || !art.precioEspecial) return null;
+  const n = Number(art.precioEspecial);
+  const base = Number(art.precioVenta) || 0;
+  if (!Number.isFinite(n) || n <= 0 || !(base > 0) || n >= base) return null;
+  return n;
+}
+
 /** Para avisos en admin: estado del precio menudeo de un artículo. `null`
  *  si no es «Solo mayoreo». */
 export function estadoPrecioMenudeo(

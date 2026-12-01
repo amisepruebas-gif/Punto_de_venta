@@ -8,6 +8,7 @@ import {
   resolverEscalones,
   resolverPrecioEfectivo,
   resolverPrecioMenudeo,
+  resolverPrecioEspecial,
   subtotalLinea,
   type Articulo,
   type CobroEspecial,
@@ -58,6 +59,13 @@ type CarritoItem = VentaArticulo & {
    *  que dice su opción). Interno del POS; la marca que viaja a la venta es
    *  `cobroEspecialId`. */
   menudeoMinPz?: number;
+  /** Precio para clientes especiales (artículo «Solo mayoreo» o cobro
+   *  especial): lo aplica `aplicarPreciosCarrito` en `precio` +
+   *  `especialAply` con cliente especial activo y desde las piezas del
+   *  mayoreo, guardando el precio y la promo normales en `especialBase`.
+   *  Internos del POS salvo `especialAply`. */
+  precioEspecial?: number;
+  especialBase?: { precio: string; descuento?: string };
 };
 
 /** Opciones al agregar un artículo al carrito (Fase 5: incluye subvariación). */
@@ -86,6 +94,10 @@ type CarritoState = {
   items: CarritoItem[];
   enTurno: string | null;
   vendedorIdUsuario: string | null;
+  /** Hay cliente especial activo en la venta: las líneas con precio especial
+   *  lo toman desde las piezas del mayoreo. Lo pone la caja de mayoreo. */
+  precioEspecialActivo: boolean;
+  setPrecioEspecial: (activo: boolean) => void;
 
   setVendedor: (nombre: string, idUsuario?: string) => void;
   agregar: (articulo: Articulo, opts?: AgregarOpts) => void;
@@ -133,7 +145,12 @@ export const useCarrito = create<CarritoState>()(
         set((st) => {
           const next = fn(st);
           return next.items
-            ? { ...next, items: aplicarPreciosCarrito(next.items) }
+            ? {
+                ...next,
+                items: aplicarPreciosCarrito(next.items, {
+                  precioEspecial: st.precioEspecialActivo,
+                }),
+              }
             : next;
         });
 
@@ -141,6 +158,17 @@ export const useCarrito = create<CarritoState>()(
       items: [],
       enTurno: null,
       vendedorIdUsuario: null,
+      precioEspecialActivo: false,
+
+      setPrecioEspecial: (activo) =>
+        set((st) =>
+          st.precioEspecialActivo === activo
+            ? {}
+            : {
+                precioEspecialActivo: activo,
+                items: aplicarPreciosCarrito(st.items, { precioEspecial: activo }),
+              },
+        ),
 
       setVendedor: (nombre, idUsuario) =>
         set({
@@ -201,6 +229,9 @@ export const useCarrito = create<CarritoState>()(
       // Menudeo: snapshot del precio (solo artículos «Solo mayoreo» con un
       // menudeo válido). Lo aplica `aplicarPreciosCarrito` vía setItems.
       const precioMenudeo = resolverPrecioMenudeo(art);
+      // Precio especial: lo aplica `aplicarPreciosCarrito` si hay cliente
+      // especial activo y el ticket junta las piezas del mayoreo.
+      const precioEspecial = resolverPrecioEspecial(art);
       const nuevo: CarritoItem = {
         key,
         id: art.id,
@@ -220,6 +251,7 @@ export const useCarrito = create<CarritoState>()(
           ? { mayoreoGrupo: grupoMayoreo(art), mayoreoEscalones: escalones }
           : {}),
         ...(precioMenudeo !== null ? { precioMenudeo } : {}),
+        ...(precioEspecial !== null ? { precioEspecial } : {}),
       };
       return { items: [...st.items, nuevo] };
     }),
@@ -333,11 +365,14 @@ export const useCarrito = create<CarritoState>()(
           descuentoBase: _b,
           menudeoAply: _m,
           menudeoBase,
+          especialAply: _ea,
+          especialBase,
           ...resto
         } = i;
+        const base = menudeoBase ?? especialBase;
         return {
           ...resto,
-          ...(menudeoBase ? { precio: menudeoBase.precio } : {}),
+          ...(base ? { precio: base.precio } : {}),
           descuento,
         };
       }),
@@ -407,6 +442,8 @@ export function aVentaArticulo(it: CarritoItem): VentaArticulo {
     precioMenudeo: _pm,
     menudeoBase: _mb,
     menudeoMinPz: _mm,
+    precioEspecial: _pe,
+    especialBase: _eb,
     ...rest
   } = it;
   return rest;
