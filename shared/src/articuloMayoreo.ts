@@ -54,6 +54,30 @@ export function nivelPrecioValido(n: unknown): n is PrecioMayoreoNivel {
   );
 }
 
+/** El precio especial del nivel si sirve (mayor que 0 y menor que el de
+ *  mayoreo); si no, `undefined`: el nivel sigue valiendo, sin especial. */
+export function especialDeNivel(n: unknown): number | undefined {
+  if (!n || typeof n !== "object") return undefined;
+  const { precio, especial } = n as Partial<PrecioMayoreoNivel>;
+  return typeof especial === "number" &&
+    Number.isFinite(especial) &&
+    typeof precio === "number" &&
+    especial > 0 &&
+    especial < precio
+    ? especial
+    : undefined;
+}
+
+/** Copia limpia del nivel: precio, menudeo y el especial solo si sirve. */
+function nivelLimpio(n: PrecioMayoreoNivel): PrecioMayoreoNivel {
+  const especial = especialDeNivel(n);
+  return {
+    precio: n.precio,
+    menudeo: n.menudeo,
+    ...(especial !== undefined ? { especial } : {}),
+  };
+}
+
 /** Precio que el artículo hereda: el de su subcategoría si tiene uno
  *  válido; si no, el de su categoría. `null` si ninguna lo tiene. */
 export function resolverPrecioHeredado(
@@ -64,11 +88,11 @@ export function resolverPrecioHeredado(
     ? precios?.subcategorias?.[art.subcategoriaId]
     : undefined;
   if (nivelPrecioValido(sub)) {
-    return { precio: sub.precio, menudeo: sub.menudeo, origen: "subcategoria" };
+    return { ...nivelLimpio(sub), origen: "subcategoria" };
   }
   const cat = art.categoriaId ? precios?.categorias?.[art.categoriaId] : undefined;
   if (nivelPrecioValido(cat)) {
-    return { precio: cat.precio, menudeo: cat.menudeo, origen: "categoria" };
+    return { ...nivelLimpio(cat), origen: "categoria" };
   }
   return null;
 }
@@ -78,48 +102,83 @@ export function resolverPrecioHeredado(
 export function resolverPrecioMayoreo(
   art: Pick<
     Articulo,
-    "categoriaId" | "subcategoriaId" | "heredaPrecio" | "precioVenta" | "precioMenudeo"
+    | "categoriaId"
+    | "subcategoriaId"
+    | "heredaPrecio"
+    | "precioVenta"
+    | "precioMenudeo"
+    | "precioEspecial"
   >,
   precios: PreciosMayoreo | null | undefined,
 ): PrecioMayoreoResuelto | null {
   if (art.heredaPrecio !== true) {
-    const nivel = {
+    const nivel: PrecioMayoreoNivel = {
       precio: Number(art.precioVenta),
       menudeo: Number(art.precioMenudeo),
+      ...(art.precioEspecial ? { especial: Number(art.precioEspecial) } : {}),
     };
-    return nivelPrecioValido(nivel) ? { ...nivel, origen: "articulo" } : null;
+    return nivelPrecioValido(nivel) ? { ...nivelLimpio(nivel), origen: "articulo" } : null;
   }
   return resolverPrecioHeredado(art, precios);
 }
 
-/** Valida los dos precios que captura un editor (como texto). Devuelve el
- *  mensaje de error o `null`. */
-export function validarPrecioNivel(precio: string, menudeo: string): string | null {
+/** Valida los precios que captura un editor (como texto): mayoreo, menudeo
+ *  y el especial (opcional, menor que el de mayoreo). Devuelve el mensaje de
+ *  error o `null`. */
+export function validarPrecioNivel(
+  precio: string,
+  menudeo: string,
+  especial = "",
+): string | null {
   const raw = (precio ?? "").trim();
   if (!raw) return "Falta el precio de mayoreo";
   const p = Number(raw);
   if (!Number.isFinite(p) || p <= 0) {
     return "El precio de mayoreo debe ser mayor que 0";
   }
-  return validarPrecioMenudeo(true, menudeo, p);
+  const errorMenudeo = validarPrecioMenudeo(true, menudeo, p);
+  if (errorMenudeo) return errorMenudeo;
+  const rawEspecial = (especial ?? "").trim();
+  if (rawEspecial) {
+    const e = Number(rawEspecial);
+    if (!Number.isFinite(e) || e <= 0) return "El precio especial debe ser mayor que 0";
+    if (e >= p) return `El precio especial ($${e}) debe ser menor que el de mayoreo ($${p})`;
+  }
+  return null;
 }
 
-/** Los dos precios capturados como texto → nivel numérico. Validar antes
- *  con `validarPrecioNivel`. */
-export function nivelDeTexto(precio: string, menudeo: string): PrecioMayoreoNivel {
-  return { precio: Number(precio.trim()), menudeo: Number(menudeo.trim()) };
+/** Los precios capturados como texto → nivel numérico (el especial solo si
+ *  se escribió). Validar antes con `validarPrecioNivel`. */
+export function nivelDeTexto(
+  precio: string,
+  menudeo: string,
+  especial = "",
+): PrecioMayoreoNivel {
+  const e = (especial ?? "").trim();
+  return {
+    precio: Number(precio.trim()),
+    menudeo: Number(menudeo.trim()),
+    ...(e ? { especial: Number(e) } : {}),
+  };
 }
 
 /** Campos de precio que se guardan en el artículo para `nivel`. La utilidad
- *  se calcula igual que en el editor general y en las zonas. */
+ *  se calcula igual que en el editor general y en las zonas. `precioEspecial`
+ *  solo viene si el nivel tiene uno válido: al ACTUALIZAR un artículo, quien
+ *  guarda debe borrar el campo cuando no venga. */
 export function camposPrecioMayoreo(
   nivel: PrecioMayoreoNivel,
   art: Pick<Articulo, "preciCompra" | "cantidad">,
-): Pick<Articulo, "precioVenta" | "precioMenudeo" | "utilidad" | "utilidadTotal"> {
+): Pick<
+  Articulo,
+  "precioVenta" | "precioMenudeo" | "precioEspecial" | "utilidad" | "utilidadTotal"
+> {
   const utilidad = nivel.precio - (Number(art.preciCompra) || 0);
+  const especial = especialDeNivel(nivel);
   return {
     precioVenta: String(nivel.precio),
     precioMenudeo: String(nivel.menudeo),
+    ...(especial !== undefined ? { precioEspecial: String(especial) } : {}),
     utilidad: String(utilidad),
     utilidadTotal: String(utilidad * (Number(art.cantidad) || 0)),
   };

@@ -255,6 +255,15 @@ export type LineaMayoreo = {
    *  los cobros especiales (cada opción dice desde cuántas); sin él vale
    *  `PIEZAS_MAYOREO`. */
   menudeoMinPz?: number;
+  /** Precio para clientes especiales del artículo o cobro especial al
+   *  agregarlo (solo si es válido: mayor que 0 y menor que el de mayoreo). */
+  precioEspecial?: number;
+  /** "1" mientras la línea se cobra al precio especial. Lo administra
+   *  `aplicarPreciosCarrito`. */
+  especialAply?: string;
+  /** Mientras el precio especial está aplicado: el precio y la promo que la
+   *  línea tenía antes; se restauran al quitar al cliente o bajar de piezas. */
+  especialBase?: { precio: string; descuento?: string };
   aply_3x2?: string;
   desmarcado?: boolean;
   giftCard?: boolean;
@@ -269,6 +278,7 @@ function participa(l: LineaMayoreo): boolean {
     !l.no_registrado &&
     !l.desmarcado &&
     l.menudeoAply === undefined &&
+    l.especialAply === undefined &&
     !(Number(l.aply_3x2) > 0)
   );
 }
@@ -395,27 +405,83 @@ function conMenudeo<T extends LineaMayoreo>(l: T): T {
   } as T;
 }
 
+function aplicaEspecial(l: LineaMayoreo): boolean {
+  return (
+    (Number(l.precioEspecial) || 0) > 0 &&
+    !l.desmarcado &&
+    !l.giftCard &&
+    !l.no_registrado &&
+    !(Number(l.aply_3x2) > 0)
+  );
+}
+
+/** Quita el precio especial y devuelve el precio y la promo que tenía la
+ *  línea. Las líneas sin él vuelven intactas (misma instancia). */
+function sinEspecial<T extends LineaMayoreo>(l: T): T {
+  if (l.especialAply === undefined && l.especialBase === undefined) return l;
+  const { especialAply: _e, especialBase, descuento: _d, ...resto } = l;
+  const base = especialBase ?? { precio: l.precio };
+  return {
+    ...resto,
+    precio: base.precio,
+    ...(base.descuento !== undefined ? { descuento: base.descuento } : {}),
+  } as T;
+}
+
+/** Cobra la línea al precio especial (sin escalón ni promo, que se guardan en
+ *  `especialBase`), solo si sale más barato que lo que costaría sin él. */
+function conEspecial<T extends LineaMayoreo>(l: T): T {
+  const precio = String(l.precioEspecial);
+  if (l.especialAply === "1" && l.precio === precio && l.descuento === undefined) {
+    return l;
+  }
+  const normal = sinMayoreo(sinMenudeo(sinEspecial(l)));
+  const cobrado = Number(normal.descuento) || Number(normal.precio) || 0;
+  if (!(Number(precio) < cobrado)) return normal;
+  const { descuento, ...resto } = normal;
+  return {
+    ...resto,
+    precio,
+    especialAply: "1",
+    especialBase: {
+      precio: normal.precio,
+      ...(descuento !== undefined ? { descuento } : {}),
+    },
+  } as T;
+}
+
 /**
- * Precios del carrito completo: menudeo y escalones. Se llama después de
- * CADA cambio de líneas, en lugar de `aplicarEscalones`.
+ * Precios del carrito completo: menudeo, precio especial y escalones. Se
+ * llama después de CADA cambio de líneas, en lugar de `aplicarEscalones`.
  *   - Menos de `PIEZAS_MAYOREO` piezas en el ticket: las líneas con precio
  *     menudeo se cobran a ese precio (sin escalón ni promo).
- *   - Desde `PIEZAS_MAYOREO`: precio normal, promo y escalones como siempre.
+ *   - Desde `PIEZAS_MAYOREO`, con cliente especial activo (`precioEspecial`):
+ *     las líneas con precio especial se cobran a ese precio.
+ *   - Si no: precio normal, promo y escalones como siempre.
  * Las líneas sin precio menudeo (artículos que no son «Solo mayoreo», no
  * registradas, regalo) se cobran como siempre. Las líneas que no cambian se
  * devuelven con la misma instancia.
  *
  * Un cobro especial trae su propio mínimo (`menudeoMinPz`): deja el menudeo
- * cuando el ticket junta esas piezas, no `PIEZAS_MAYOREO`.
+ * (y toma el precio especial) cuando el ticket junta esas piezas, no
+ * `PIEZAS_MAYOREO`.
  */
-export function aplicarPreciosCarrito<T extends LineaMayoreo>(items: T[]): T[] {
+export function aplicarPreciosCarrito<T extends LineaMayoreo>(
+  items: T[],
+  opciones: { precioEspecial?: boolean } = {},
+): T[] {
   const piezas = piezasDelTicket(items);
   return aplicarEscalones(
-    items.map((l) =>
-      piezas > 0 && piezas < piezasParaMayoreo(l) && aplicaMenudeo(l)
-        ? conMenudeo(l)
-        : sinMenudeo(l),
-    ),
+    items.map((l) => {
+      const minimo = piezasParaMayoreo(l);
+      if (piezas > 0 && piezas < minimo && aplicaMenudeo(l)) {
+        return conMenudeo(sinEspecial(l));
+      }
+      if (opciones.precioEspecial && piezas >= minimo && aplicaEspecial(l)) {
+        return conEspecial(sinMenudeo(l));
+      }
+      return sinEspecial(sinMenudeo(l));
+    }),
   );
 }
 

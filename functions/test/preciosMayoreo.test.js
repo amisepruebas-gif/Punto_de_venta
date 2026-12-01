@@ -132,3 +132,46 @@ test("no pide verificar si no hereda o si se borró", () => {
   assert.equal(pm.requiereVerificarPrecio(art(), null), false);
   assert.equal(pm.requiereVerificarPrecio(null, art({soloMayoreo: false})), false);
 });
+
+// ---------- Precio especial (clientes especiales) ----------
+
+test("especialDeNivel: solo si es > 0 y menor que el de mayoreo", () => {
+  assert.equal(pm.especialDeNivel({precio: 22, menudeo: 30, especial: 20}), 20);
+  assert.equal(pm.especialDeNivel({precio: 22, menudeo: 30, especial: 22}), undefined);
+  assert.equal(pm.especialDeNivel({precio: 22, menudeo: 30, especial: 0}), undefined);
+  assert.equal(pm.especialDeNivel({precio: 22, menudeo: 30}), undefined);
+});
+
+test("el nivel con especial lo copia al artículo; uno inválido no tumba el nivel", () => {
+  const precios = {
+    categorias: {llavero: {precio: 22, menudeo: 30, especial: 20}},
+    subcategorias: {metalico: {precio: 28, menudeo: 40, especial: 99}},
+  };
+  const r = pm.resolverPrecioHeredado(art(), precios);
+  assert.deepEqual(r, {precio: 28, menudeo: 40, origen: "subcategoria"});
+  const p = pm.calcularPatchPrecio(art({subcategoriaId: ""}), precios);
+  assert.equal(p.precioEspecial, "20");
+  assert.equal(p.precioVenta, "22");
+});
+
+test("si el nivel ya no tiene especial, el patch lo borra (null)", () => {
+  const p = pm.calcularPatchPrecio(art({subcategoriaId: "", precioEspecial: "20"}), PRECIOS);
+  assert.equal(p.precioEspecial, null);
+  // Igual en todo y sin especial en ninguno de los dos: nada que hacer.
+  assert.equal(pm.calcularPatchPrecio(art({subcategoriaId: ""}), PRECIOS), null);
+});
+
+test("solo cambió el especial: también se escribe", () => {
+  const precios = {categorias: {llavero: {precio: 22, menudeo: 30, especial: 19}}};
+  const p = pm.calcularPatchPrecio(
+      art({subcategoriaId: "", precioEspecial: "20"}), precios);
+  assert.equal(p.precioEspecial, "19");
+  assert.equal(pm.calcularPatchPrecio(
+      art({subcategoriaId: "", precioEspecial: "19"}), precios), null);
+});
+
+test("requiereVerificarPrecio nota un cambio del especial", () => {
+  assert.equal(pm.requiereVerificarPrecio(art(), art({precioEspecial: "18"})), true);
+  assert.equal(pm.requiereVerificarPrecio(
+      art({precioEspecial: "18"}), art({precioEspecial: "18"})), false);
+});

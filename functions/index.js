@@ -42,6 +42,7 @@ const logger = require("firebase-functions/logger");
 const acceso = require("./lib/accesoCaja");
 // Cashback de mayoreo (propio, sin amise): lógica pura en lib/cashbackMayoreo.js.
 const cm = require("./lib/cashbackMayoreo");
+const clienteEsp = require("./lib/clienteEspecial");
 // Pepper del PIN del cashback de mayoreo (HMAC). Con 10,000 PINs posibles,
 // sin este secreto un respaldo de la base se rompería al instante. Setear
 // una sola vez con: firebase functions:secrets:set CASHBACK_PIN_PEPPER
@@ -3357,7 +3358,10 @@ function aplicarPrecioEscalera(negocioRef, articuloRef) {
     const patch = preciosMayoreo.calcularPatchPrecio(
         artSnap.data(), preciosSnap.exists ? preciosSnap.data() : null);
     if (!patch) return null;
-    tx.update(articuloRef, patch);
+    // `precioEspecial: null` = el nivel ya no tiene precio especial: se borra.
+    const escribir = Object.assign({}, patch);
+    if (escribir.precioEspecial === null) escribir.precioEspecial = FieldValue.delete();
+    tx.update(articuloRef, escribir);
     return patch;
   });
 }
@@ -4004,6 +4008,9 @@ const COL_TARJETAS_MAYOREO = `tarjetas_mayoreo${SUFFIX}`;
 const COL_QR_MAYOREO = `qr_mayoreo${SUFFIX}`;
 const COL_CASHBACK_SESIONES = `cashback_sesiones${SUFFIX}`;
 const COL_CASHBACK_INTENTOS = `cashback_intentos${SUFFIX}`;
+// Clientes con precio especial (sección al final del archivo).
+const COL_CLIENTES_ESPECIALES = `clientes_especiales${SUFFIX}`;
+const COL_TARJETAS_ESPECIALES = `tarjetas_especiales${SUFFIX}`;
 const OPC_CB = {timeoutSeconds: 20, memory: "256MiB"};
 const OPC_CB_PIN = {...OPC_CB, secrets: [CASHBACK_PIN_PEPPER]};
 // La página del cliente es pública: pocas instancias frenan la fuerza bruta.
@@ -4156,12 +4163,18 @@ exports.abrirCuentaCashbackMayoreo = onCall(OPC_CB_PIN, async (request) => {
   await db.runTransaction(async (tx) => {
     const cuentaRef = cuentaRefCb(c.negocioId, tel);
     const tarjetaRef = tarjeta ? neg.collection(COL_TARJETAS_MAYOREO).doc(tarjeta) : null;
-    const [cs, ts] = await Promise.all([
+    // Cada tarjeta es de un solo sistema: tampoco de un cliente especial.
+    const especialRef = tarjeta ? neg.collection(COL_TARJETAS_ESPECIALES).doc(tarjeta) : null;
+    const [cs, ts, es] = await Promise.all([
       tx.get(cuentaRef),
       tarjetaRef ? tx.get(tarjetaRef) : Promise.resolve(null),
+      especialRef ? tx.get(especialRef) : Promise.resolve(null),
     ]);
     if (cs.exists) throw new HttpsError("already-exists", "Ese teléfono ya tiene cuenta de cashback");
     if (ts && ts.exists) throw new HttpsError("already-exists", "Esa tarjeta ya está ligada a otra cuenta");
+    if (es && es.exists) {
+      throw new HttpsError("already-exists", "Esa tarjeta es de un cliente con precio especial: usa otra");
+    }
     tx.create(cuentaRef, {
       telefono: tel,
       ...(nombre ? {nombre} : {}),
@@ -4327,8 +4340,12 @@ exports.vincularTarjetaCashbackMayoreo = onCall(OPC_CB, async (request) => {
   await db.runTransaction(async (tx) => {
     const cuentaRef = cuentaRefCb(c.negocioId, tel);
     const tarjetaRef = neg.collection(COL_TARJETAS_MAYOREO).doc(tarjeta);
-    const [cs, ts] = await Promise.all([tx.get(cuentaRef), tx.get(tarjetaRef)]);
+    const especialRef = neg.collection(COL_TARJETAS_ESPECIALES).doc(tarjeta);
+    const [cs, ts, es] = await Promise.all([tx.get(cuentaRef), tx.get(tarjetaRef), tx.get(especialRef)]);
     if (!cs.exists) throw new HttpsError("not-found", "No hay cuenta de cashback con ese teléfono");
+    if (es.exists) {
+      throw new HttpsError("already-exists", "Esa tarjeta es de un cliente con precio especial: usa otra");
+    }
     if (ts.exists && ts.get("telefono") !== tel) {
       throw new HttpsError("already-exists", "Esa tarjeta ya está ligada a otra cuenta");
     }
@@ -4722,3 +4739,158 @@ exports.quitarTarjetaCashbackMayoreo = onCall(OPC_CB, async (request) => {
   });
   return {ok: true};
 });
+
+// ============================================================
+// Clientes con precio especial — cajas de mayoreo (aparte del cashback)
+// ============================================================
+// Registro por teléfono, con tarjeta opcional (EAN-13, nunca también del
+// cashback). El precio especial vale el primer mes y, desde el segundo, si el
+// mes anterior compró $1,000 o más (lib/clienteEspecial.js). Todo lo escribe
+// el servidor; las cajas de mayoreo leen la lista para reconocer al cliente
+// sin internet. Lo comprado se suma al subir cada venta, en el mes de su
+// fecha (`acumularCompraClienteEspecial`).
+
+const clienteEspRef = (nid, tel) => negRefCb(nid).collection(COL_CLIENTES_ESPECIALES).doc(tel);
+
+/** Caja de una sucursal de mayoreo (no pide el cashback activo). */
+async function cajaDeMayoreo(auth) {
+  const c = await requireCaja(auth);
+  const suc = await negRefCb(c.negocioId).collection(COL_SUCURSALES).doc(c.sucursalId).get();
+  if (!suc.exists || suc.get("modoMayoreo") !== true) {
+    throw new HttpsError("failed-precondition", "Esta caja no es de una sucursal de mayoreo");
+  }
+  return c;
+}
+
+/** Lee en la transacción los dos índices de una tarjeta y avisa si no se
+ *  puede usar para `tel`. Devuelve si ya era de ese cliente. */
+async function revisarTarjetaEspecialEnTx(tx, nid, tarjeta, tel) {
+  const neg = negRefCb(nid);
+  const [es, cb] = await Promise.all([
+    tx.get(neg.collection(COL_TARJETAS_ESPECIALES).doc(tarjeta)),
+    tx.get(neg.collection(COL_TARJETAS_MAYOREO).doc(tarjeta)),
+  ]);
+  if (cb.exists) throw new HttpsError("already-exists", "Esa tarjeta es del cashback: usa otra");
+  if (es.exists && es.get("telefono") !== tel) {
+    throw new HttpsError("already-exists", "Esa tarjeta ya es de otro cliente especial");
+  }
+  return es.exists;
+}
+
+/** Registra un cliente con precio especial desde la caja de mayoreo. */
+exports.registrarClienteEspecial = onCall(OPC_CB, async (request) => {
+  const c = await cajaDeMayoreo(request.auth);
+  const d = request.data || {};
+  const error = clienteEsp.validarRegistro(d);
+  if (error) throw new HttpsError("invalid-argument", error);
+  const tel = cm.normalizarTelefono(String(d.telefono).replace(/\D/g, ""));
+  const nombre = String(d.nombre).trim();
+  const tarjeta = String(d.tarjeta || "").trim();
+  const ahoraMs = Date.now();
+  const cliente = {
+    telefono: tel,
+    nombre,
+    altaISO: isoCb(clienteEsp.inicioDiaMX(ahoraMs)),
+    sucursalAlta: c.sucursalId,
+    nodoAlta: c.nodoId,
+    comprasPorMes: {},
+    ...(tarjeta ? {tarjeta} : {}),
+  };
+  await db.runTransaction(async (tx) => {
+    const ref = clienteEspRef(c.negocioId, tel);
+    const cs = await tx.get(ref);
+    if (tarjeta) await revisarTarjetaEspecialEnTx(tx, c.negocioId, tarjeta, tel);
+    if (cs.exists) {
+      throw new HttpsError("already-exists", "Ese teléfono ya está registrado como cliente especial");
+    }
+    tx.create(ref, cliente);
+    if (tarjeta) {
+      tx.create(negRefCb(c.negocioId).collection(COL_TARJETAS_ESPECIALES).doc(tarjeta),
+          {telefono: tel, creadoISO: isoCb(ahoraMs), sucursalId: c.sucursalId});
+    }
+  });
+  logger.info("clienteEspecial_alta", {tel4: tel.slice(-4), sucursalId: c.sucursalId});
+  return {cliente};
+});
+
+/** Liga (o cambia) la tarjeta de un cliente especial. La nueva reemplaza a la
+ *  anterior. */
+exports.ligarTarjetaClienteEspecial = onCall(OPC_CB, async (request) => {
+  const c = await cajaDeMayoreo(request.auth);
+  const d = request.data || {};
+  const tel = cm.normalizarTelefono(String(d.telefono || "").replace(/\D/g, ""));
+  if (!tel) throw new HttpsError("invalid-argument", "Teléfono inválido (10 dígitos)");
+  const tarjeta = String(d.tarjeta || "").replace(/\D/g, "");
+  if (!puntosSeg.esEan13(tarjeta)) {
+    throw new HttpsError("invalid-argument", "La tarjeta no es válida (13 números)");
+  }
+  const neg = negRefCb(c.negocioId);
+  await db.runTransaction(async (tx) => {
+    const ref = clienteEspRef(c.negocioId, tel);
+    const cs = await tx.get(ref);
+    const yaEra = await revisarTarjetaEspecialEnTx(tx, c.negocioId, tarjeta, tel);
+    if (!cs.exists) throw new HttpsError("not-found", "No hay cliente especial con ese teléfono");
+    if (yaEra) return;
+    const anterior = cs.get("tarjeta");
+    if (anterior && anterior !== tarjeta) {
+      tx.delete(neg.collection(COL_TARJETAS_ESPECIALES).doc(anterior));
+    }
+    tx.create(neg.collection(COL_TARJETAS_ESPECIALES).doc(tarjeta),
+        {telefono: tel, creadoISO: isoCb(Date.now()), sucursalId: c.sucursalId});
+    tx.update(ref, {tarjeta});
+  });
+  return {tarjeta};
+});
+
+/** Suma el total de la venta al mes del cliente especial (también las hechas
+ *  sin internet, en el mes de su fecha). Idempotente por venta
+ *  (`compras/{ventaId}`). */
+exports.acumularCompraClienteEspecial = onDocumentCreated(
+    {
+      document: "negocios_web_new_version/{negocioId}/" +
+        "sucursales_data_web_new_version/{sucursalId}/" +
+        "ventas_n_web_new_version/{year}/{month}/{day}/items/{ventaId}",
+      retry: true,
+    },
+    async (event) => {
+      const snap = event.data;
+      if (!snap) return;
+      const v = snap.data() || {};
+      const cliente = v.clienteEspecial;
+      if (!cliente || !cliente.telefono) return;
+      const tel = cm.normalizarTelefono(cliente.telefono);
+      if (!tel) return;
+      const {negocioId, sucursalId, ventaId} = event.params;
+      const suc = await negRefCb(negocioId).collection(COL_SUCURSALES).doc(sucursalId).get();
+      if (!suc.exists || suc.get("modoMayoreo") !== true) {
+        logger.warn("clienteEspecial_venta_fuera_de_mayoreo", {ventaId, sucursalId});
+        return;
+      }
+      // Lo cobrado con dinero, sin tarjetas de regalo (como el cashback).
+      const giftTotal = (Array.isArray(v.articulos) ? v.articulos : [])
+          .filter((a) => a && a.giftCard)
+          .reduce((t, a) => t + (Number(a.cantidad) || 0) *
+            (Number(a.descuento) || Number(a.precio) || 0), 0);
+      const centavos = Math.max(0, Math.round(((Number(v.montoCobro) || 0) - giftTotal) * 100));
+      // La fecha la pone la tablet: nunca en el futuro.
+      const ventaMs = Math.min(Date.parse(v.fechaISO) || Date.now(), Date.now());
+      await db.runTransaction(async (tx) => {
+        const ref = clienteEspRef(negocioId, tel);
+        const compraRef = ref.collection("compras").doc(ventaId);
+        const [cs, ps] = await Promise.all([tx.get(ref), tx.get(compraRef)]);
+        if (!cs.exists || ps.exists) return;
+        const {mes, comprasPorMes} = clienteEsp.sumarCompra(cs.data(), ventaMs, centavos);
+        const fechaISO = isoCb(ventaMs);
+        const ultima = cs.get("ultimaCompraISO");
+        tx.update(ref, {
+          comprasPorMes,
+          ...(!ultima || ultima < fechaISO ? {ultimaCompraISO: fechaISO} : {}),
+        });
+        tx.create(compraRef, {
+          ventaId, centavos, mes, fechaISO, sucursalId,
+          numeroDeVenta: String(v.numeroDeVenta || ""),
+          precioEspecial: cliente.precioEspecial === true,
+        });
+      });
+    },
+);

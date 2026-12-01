@@ -33,6 +33,8 @@ export type CobroEspecialTexto = {
   precio: string;
   menudeo: string;
   minPz: string;
+  /** Precio para clientes especiales (opcional). */
+  especial: string;
 };
 
 /** Formulario vacío: el mayoreo empieza en la regla de la tienda. */
@@ -41,6 +43,7 @@ export const COBRO_ESPECIAL_VACIO: CobroEspecialTexto = {
   precio: "",
   menudeo: "",
   minPz: String(PIEZAS_MAYOREO),
+  especial: "",
 };
 
 /**
@@ -77,6 +80,16 @@ export function validarCobroEspecial(t: CobroEspecialTexto): string | null {
   if (!Number.isInteger(minPz) || minPz < 2 || minPz > MAX_PIEZAS_MAYOREO) {
     return "Las piezas para el mayoreo deben ser un número entero de 2 o más";
   }
+  const rawEspecial = (t.especial ?? "").trim();
+  if (rawEspecial) {
+    const especial = Number(rawEspecial);
+    if (!Number.isFinite(especial) || especial <= 0) {
+      return "El precio especial debe ser mayor que 0";
+    }
+    if (especial >= precio) {
+      return `El precio especial ($${especial}) debe ser menor que el de mayoreo ($${precio})`;
+    }
+  }
   return null;
 }
 
@@ -84,12 +97,14 @@ export function validarCobroEspecial(t: CobroEspecialTexto): string | null {
  *  `validarCobroEspecial`. */
 export function cobroEspecialDeTexto(
   t: CobroEspecialTexto,
-): Pick<CobroEspecial, "nombre" | "precio" | "menudeo" | "minPz"> {
+): Pick<CobroEspecial, "nombre" | "precio" | "menudeo" | "minPz" | "especial"> {
+  const especial = (t.especial ?? "").trim();
   return {
     nombre: t.nombre.trim(),
     precio: Number(t.precio.trim()),
     menudeo: Number(t.menudeo.trim()),
     minPz: Number(t.minPz.trim()),
+    ...(especial ? { especial: Number(especial) } : {}),
   };
 }
 
@@ -100,7 +115,17 @@ export function cobroEspecialATexto(o: CobroEspecial): CobroEspecialTexto {
     precio: String(o.precio),
     menudeo: String(o.menudeo),
     minPz: String(o.minPz),
+    especial: especialDeCobro(o) !== undefined ? String(o.especial) : "",
   };
+}
+
+/** El precio especial de la opción si sirve (mayor que 0 y menor que el de
+ *  mayoreo); si no, `undefined` (la opción se cobra sin precio especial). */
+export function especialDeCobro(
+  o: Pick<CobroEspecial, "precio" | "especial">,
+): number | undefined {
+  const e = o.especial;
+  return typeof e === "number" && Number.isFinite(e) && e > 0 && e < o.precio ? e : undefined;
 }
 
 /** Una opción leída de Firestore que la caja puede cobrar sin riesgo. */
@@ -146,11 +171,14 @@ export function cobrosEspecialesActivos(
   return listaCobrosEspeciales(datos).filter((o) => o.activo !== false);
 }
 
-/** «$30 c/u · $24 desde 3 pzas». */
+/** «$30 c/u · $24 desde 3 pzas» (+ «· especial $20» si tiene). */
 export function textoCobroEspecial(
-  o: Pick<CobroEspecial, "precio" | "menudeo" | "minPz">,
+  o: Pick<CobroEspecial, "precio" | "menudeo" | "minPz" | "especial">,
 ): string {
-  return `$${o.menudeo} c/u · $${o.precio} desde ${o.minPz} pzas`;
+  const especial = especialDeCobro(o);
+  return `$${o.menudeo} c/u · $${o.precio} desde ${o.minPz} pzas${
+    especial !== undefined ? ` · especial $${especial}` : ""
+  }`;
 }
 
 /** Llave de la línea en el carrito: una sola línea por opción. */
@@ -170,6 +198,8 @@ export type LineaCobroEspecial = {
   cobroEspecialId: string;
   precioMenudeo: number;
   menudeoMinPz: number;
+  /** Solo si la opción tiene precio especial válido. */
+  precioEspecial?: number;
 };
 
 export function lineaCobroEspecial(
@@ -185,21 +215,26 @@ export function lineaCobroEspecial(
     cobroEspecialId: o.id,
     precioMenudeo: o.menudeo,
     menudeoMinPz: o.minPz,
+    ...(especialDeCobro(o) !== undefined ? { precioEspecial: especialDeCobro(o) } : {}),
   };
 }
 
 /**
  * Lo que costarían `cantidad` piezas de la opción en un ticket que ya lleva
  * `otras` líneas (sin contar la de esta misma opción): el precio por pieza,
- * si es menudeo y el total. Misma regla que `aplicarPreciosCarrito`.
+ * si es menudeo o precio especial, y el total. Misma regla que
+ * `aplicarPreciosCarrito` (`precioEspecial`: hay cliente especial activo).
  */
 export function cotizarCobroEspecial(
-  o: Pick<CobroEspecial, "precio" | "menudeo" | "minPz">,
+  o: Pick<CobroEspecial, "precio" | "menudeo" | "minPz" | "especial">,
   cantidad: number,
   otras: readonly LineaMayoreo[] = [],
-): { precio: number; menudeo: boolean; total: number; piezasTicket: number } {
+  opciones: { precioEspecial?: boolean } = {},
+): { precio: number; menudeo: boolean; especial: boolean; total: number; piezasTicket: number } {
   const piezasTicket = piezasDelTicket(otras) + cantidad;
   const menudeo = piezasTicket < o.minPz;
-  const precio = menudeo ? o.menudeo : o.precio;
-  return { precio, menudeo, total: precio * cantidad, piezasTicket };
+  const precioEspecial = especialDeCobro(o);
+  const especial = !menudeo && !!opciones.precioEspecial && precioEspecial !== undefined;
+  const precio = menudeo ? o.menudeo : especial ? precioEspecial! : o.precio;
+  return { precio, menudeo, especial, total: precio * cantidad, piezasTicket };
 }

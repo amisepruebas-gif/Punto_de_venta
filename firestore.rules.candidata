@@ -37,6 +37,10 @@ service cloud.firestore {
     function esNodoSuc(nid, sid) { return esNodo(nid) && request.auth.token.sucursalId == sid; }
     function esMercancia(nid) { return enNegocio(nid) && rol() == 'mercancia'; }
     function miembro(nid) { return esAdmin(nid) || esNodo(nid) || esMercancia(nid) || esSuperAdmin(); }
+    // Caja de una sucursal de mayoreo (lee su sucursal en vivo).
+    function esNodoMayoreo(nid) {
+      return esNodo(nid) && get(/databases/$(database)/documents/negocios_web_new_version/$(nid)/sucursales_web_new_version/$(request.auth.token.sucursalId)).data.get('modoMayoreo', false) == true;
+    }
     // Para ESCRIBIR no basta el rol del token (se puso al entrar con el PIN y
     // un token se renueva solo): se lee EN VIVO el registro de la persona. Si
     // admin la deshabilita o la pasa a «encargado de tienda», deja de poder
@@ -606,6 +610,22 @@ service cloud.firestore {
         allow read, write: if false;
       }
       match /cashback_intentos_web_new_version/{k} {
+        allow read, write: if false;
+      }
+      // Clientes con precio especial (cajas de mayoreo; aparte del cashback).
+      // Solo los escribe el servidor (callables y el disparador de ventas).
+      // Los leen admin y las cajas de las sucursales de mayoreo, que así
+      // reconocen al cliente sin internet. Las compras ya sumadas: solo admin
+      // las lee. El índice de tarjetas: nadie desde las apps.
+      match /clientes_especiales_web_new_version/{tel} {
+        allow read: if esAdmin(nid) || esNodoMayoreo(nid);
+        allow write: if false;
+        match /compras/{ventaId} {
+          allow read: if esAdmin(nid);
+          allow write: if false;
+        }
+      }
+      match /tarjetas_especiales_web_new_version/{codigo} {
         allow read, write: if false;
       }
       // Fabricacion: lotes de produccion y reducciones con motivo. Inmutables

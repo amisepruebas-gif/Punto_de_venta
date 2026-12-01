@@ -73,6 +73,16 @@ export const COL_QR_MAYOREO = `qr_mayoreo${SUFFIX}`;
 export const COL_CASHBACK_SESIONES = `cashback_sesiones${SUFFIX}`;
 export const COL_CASHBACK_INTENTOS = `cashback_intentos${SUFFIX}`;
 
+// Clientes con precio especial (cajas de mayoreo; aparte del cashback) — ver
+// shared/src/clienteEspecial.ts. Scope por negocio.
+/** Clientes por teléfono (id = 10 dígitos). Solo los escribe el servidor;
+ *  los leen admin y las cajas de mayoreo. */
+export const COL_CLIENTES_ESPECIALES = `clientes_especiales${SUFFIX}`;
+/** Ventas ya sumadas a un cliente (sub-colección, id = ventaId). */
+export const COL_COMPRAS_CLIENTE_ESPECIAL = "compras";
+/** Índice único tarjeta (13 dígitos) → teléfono. Cerrado. */
+export const COL_TARJETAS_ESPECIALES = `tarjetas_especiales${SUFFIX}`;
+
 // Chat — ver docs/14-chat-arquitectura.md
 export const COL_CHAT_GRUPOS = `chat_grupos${SUFFIX}`;
 export const COL_CHAT_DIRECTOS = `chat_directos${SUFFIX}`;
@@ -199,6 +209,9 @@ export const paths = {
   clienteMayoreo: (nid: string, tel: string) =>
     `${COL_NEGOCIOS}/${nid}/${COL_CLIENTES_MAYOREO}/${tel}`,
   clientesMayoreoCol: (nid: string) => `${COL_NEGOCIOS}/${nid}/${COL_CLIENTES_MAYOREO}`,
+  clienteEspecial: (nid: string, tel: string) =>
+    `${COL_NEGOCIOS}/${nid}/${COL_CLIENTES_ESPECIALES}/${tel}`,
+  clientesEspecialesCol: (nid: string) => `${COL_NEGOCIOS}/${nid}/${COL_CLIENTES_ESPECIALES}`,
   movimientosCashback: (nid: string, tel: string) =>
     `${COL_NEGOCIOS}/${nid}/${COL_CLIENTES_MAYOREO}/${tel}/${COL_MOVIMIENTOS_CASHBACK}`,
   zonasPrecioCol: (nid: string) => `${COL_NEGOCIOS}/${nid}/${COL_ZONAS_PRECIO}`,
