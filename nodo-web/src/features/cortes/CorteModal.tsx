@@ -236,11 +236,20 @@ function TotalesCorte({ corte }: { corte: Corte }) {
   const fondo = Number(corte.fondoInicial ?? "0") || 0;
   const efe = Number(corte.totalEfectivo) || 0;
   const esperado = (fondo + efe).toFixed(0);
+  // Lo pagado a la segunda cuenta se ve aparte, para revisar cada banco.
+  const trSegunda = Number(corte.totalTransferenciaSecundaria ?? "0") || 0;
+  const trPrimaria = (Number(corte.totalTransferencia) || 0) - trSegunda;
   return (
     <div className="space-y-1 rounded-md border bg-background p-3 text-sm">
       <Row label="Fondo inicial" value={corte.fondoInicial ?? "0"} />
       <Row label="Efectivo (ventas)" value={corte.totalEfectivo} />
       <Row label="Transferencia" value={corte.totalTransferencia} />
+      {trSegunda > 0 && (
+        <>
+          <Row label="· a la cuenta primaria" value={trPrimaria.toFixed(0)} />
+          <Row label="· a la segunda cuenta" value={trSegunda.toFixed(0)} />
+        </>
+      )}
       <Row label="Tarjeta" value={corte.totalTarjeta} />
       <div className="mt-2 border-t pt-2">
         <Row label="Total ventas" value={corte.totalGeneral} strong />

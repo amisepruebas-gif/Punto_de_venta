@@ -22,3 +22,4 @@ export * from "./cashbackMayoreo";
 export * from "./articuloMayoreo";
 export * from "./cobroEspecial";
 export * from "./corte";
+export * from "./transferencia";

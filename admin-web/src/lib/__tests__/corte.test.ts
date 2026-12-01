@@ -68,7 +68,7 @@ describe("sumarVentasDeCorte", () => {
       venta("13:00", { montoCobro: "80", movimiento: "pagoTarjeta" }),
       venta("13:10", { montoCobro: "120.5" }),
     ]);
-    expect(t).toEqual({ efectivo: 420.5, transferencia: 250, tarjeta: 80, total: 750.5, ventas: 4 });
+    expect(t).toEqual({ efectivo: 420.5, transferencia: 250, transferenciaSecundaria: 0, tarjeta: 80, total: 750.5, ventas: 4 });
   });
 
   it("reparte el pago dividido y cuenta su monto en el total", () => {
@@ -80,7 +80,7 @@ describe("sumarVentasDeCorte", () => {
       }),
       venta("12:05", { montoCobro: "90", movimiento: "pagoDividido" }),
     ]);
-    expect(t).toEqual({ efectivo: 200, transferencia: 250, tarjeta: 50, total: 590, ventas: 2 });
+    expect(t).toEqual({ efectivo: 200, transferencia: 250, transferenciaSecundaria: 0, tarjeta: 50, total: 590, ventas: 2 });
   });
 
   it("deja fuera lo vendido antes de abrir el corte", () => {
@@ -104,7 +104,7 @@ describe("sumarVentasDeCorte", () => {
       venta("12:00", { articulos: undefined, montoCobro: "700" }),
       venta("12:00", { montoCobro: "10" }),
     ]);
-    expect(t).toEqual({ efectivo: 10, transferencia: 0, tarjeta: 0, total: 10, ventas: 1 });
+    expect(t).toEqual({ efectivo: 10, transferencia: 0, transferenciaSecundaria: 0, tarjeta: 0, total: 10, ventas: 1 });
   });
 
   it("si la venta no trae fechaISO usa su fecha de México", () => {
@@ -129,11 +129,24 @@ describe("sumarVentasDeCorte", () => {
 
   it("un monto que no es número vale 0 pero la venta se cuenta", () => {
     const t = sumarVentasDeCorte(CORTE, [venta("12:00", { montoCobro: "abc" })]);
-    expect(t).toEqual({ efectivo: 0, transferencia: 0, tarjeta: 0, total: 0, ventas: 1 });
+    expect(t).toEqual({ efectivo: 0, transferencia: 0, transferenciaSecundaria: 0, tarjeta: 0, total: 0, ventas: 1 });
+  });
+
+  it("aparta lo pagado a la segunda cuenta dentro de transferencia", () => {
+    const segunda = { cual: "secundaria" as const, banco: "BBVA", cuenta: "012180001234567891" };
+    const primaria = { cual: "primaria" as const, banco: "STP", cuenta: "646180000000005651" };
+    const t = sumarVentasDeCorte(CORTE, [
+      venta("12:00", { montoCobro: "250", movimiento: "pagoTransferencia" }), // de antes: primaria
+      venta("12:10", { montoCobro: "300", movimiento: "pagoTransferencia", cuentaTransferencia: primaria }),
+      venta("12:20", { montoCobro: "400", movimiento: "pagoTransferencia", cuentaTransferencia: segunda }),
+      // Solo cuenta si de verdad se pagó con transferencia.
+      venta("12:30", { montoCobro: "50", movimiento: "pagoEfectivo", cuentaTransferencia: segunda }),
+    ]);
+    expect(t).toEqual({ efectivo: 50, transferencia: 950, transferenciaSecundaria: 400, tarjeta: 0, total: 1000, ventas: 4 });
   });
 
   it("sin ventas da ceros", () => {
-    expect(sumarVentasDeCorte(CORTE, [])).toEqual({ efectivo: 0, transferencia: 0, tarjeta: 0, total: 0, ventas: 0 });
+    expect(sumarVentasDeCorte(CORTE, [])).toEqual({ efectivo: 0, transferencia: 0, transferenciaSecundaria: 0, tarjeta: 0, total: 0, ventas: 0 });
   });
 });
 
@@ -146,13 +159,14 @@ describe("resumenDeCorte", () => {
     totalTarjeta: "0",
     totalGeneral: "0",
   };
-  const vivo = { efectivo: 3293, transferencia: 5112, tarjeta: 0, total: 8405, ventas: 11 };
+  const vivo = { efectivo: 3293, transferencia: 5112, transferenciaSecundaria: 1000, tarjeta: 0, total: 8405, ventas: 11 };
 
   it("corte abierto: muestra lo que llevan sus ventas y el fondo aparte", () => {
     expect(resumenDeCorte(abierto, vivo)).toEqual({
       fondo: 619,
       efectivo: 3293,
       transferencia: 5112,
+      transferenciaSecundaria: 1000,
       tarjeta: 0,
       total: 8405,
       esperado: 3912,
@@ -164,6 +178,7 @@ describe("resumenDeCorte", () => {
       fondo: 619,
       efectivo: 0,
       transferencia: 0,
+      transferenciaSecundaria: 0,
       tarjeta: 0,
       total: 0,
       esperado: 619,
@@ -177,6 +192,7 @@ describe("resumenDeCorte", () => {
       estado: "corte_finalizado" as const,
       totalEfectivo: "1500",
       totalTransferencia: "800",
+      totalTransferenciaSecundaria: "300",
       totalTarjeta: "200",
       totalGeneral: "2500",
     };
@@ -184,10 +200,17 @@ describe("resumenDeCorte", () => {
       fondo: 619,
       efectivo: 1500,
       transferencia: 800,
+      transferenciaSecundaria: 300,
       tarjeta: 200,
       total: 2500,
       esperado: 2119,
     });
+  });
+
+  it("corte cerrado de antes (sin lo de la segunda cuenta): 0", () => {
+    const viejo = { ...abierto, estado: "corte_finalizado" as const, totalTransferencia: "800" };
+    expect(resumenDeCorte(viejo, vivo).transferenciaSecundaria).toBe(0);
+    expect(resumenDeCorte({ ...viejo, totalTransferenciaSecundaria: "abc" }).transferenciaSecundaria).toBe(0);
   });
 
   it("un corte viejo sin fondo guardado lo toma como 0", () => {

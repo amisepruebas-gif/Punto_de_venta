@@ -28,6 +28,7 @@ import {
   type MovimientoPago,
   type PagoClip,
   type CashbackMayoreoVenta,
+  type CuentaTransferenciaVenta,
 } from "@shared";
 import {
   aplicarStockEnTx,
@@ -75,6 +76,8 @@ export type NuevaVentaInput = {
   idempotencyKey?: string;
   /** Cobro con la terminal Clip de esta venta (marca y últimos 4 dígitos). */
   pagoClip?: PagoClip;
+  /** Con transferencia: la cuenta del negocio que mostró la caja. */
+  cuentaTransferencia?: CuentaTransferenciaVenta;
   /**
    * false: si la transacción falla, NO caer al modo offline sino lanzar el
    * error. Lo usa la caja al terminar una venta ya cobrada con terminal tras
@@ -303,6 +306,9 @@ function buildVenta(p: NuevaVentaInput & {
   if (p.comicion) v.comicion = p.comicion;
   if (p.statusComision) v.statusComision = p.statusComision;
   if (p.pagoClip) v.pagoClip = p.pagoClip;
+  if (p.movimiento === "pagoTransferencia" && p.cuentaTransferencia) {
+    v.cuentaTransferencia = p.cuentaTransferencia;
+  }
   if (p.descuentoPuntos && Number(p.descuentoPuntos) > 0) {
     v.descuentoPuntos = p.descuentoPuntos;
   }

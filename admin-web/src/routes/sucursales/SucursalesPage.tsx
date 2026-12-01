@@ -12,10 +12,11 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { CuentasTransferenciaCard } from "@/features/sucursales/CuentasTransferenciaCard";
 import type { Sucursal } from "@shared";
 
 export function SucursalesPage() {
-  const { negocioId } = useNegocio();
+  const { negocio, negocioId } = useNegocio();
   const { sucursales, loading } = useSucursales();
   const [modalOpen, setModalOpen] = useState(false);
   const [editando, setEditando] = useState<Sucursal | null>(null);
@@ -39,6 +40,14 @@ export function SucursalesPage() {
           <Plus className="mr-2 h-4 w-4" /> Nueva sucursal
         </Button>
       </div>
+
+      {negocioId && !loading && (
+        <CuentasTransferenciaCard
+          negocioId={negocioId}
+          negocio={negocio}
+          sucursales={sucursales}
+        />
+      )}
 
       {loading ? (
         <p className="py-8 text-center text-sm text-muted-foreground">
@@ -152,21 +161,6 @@ function SucursalFormModal({
   const [comisionPct, setComisionPct] = useState(
     String(((editando?.comisionTarjetaPct ?? 0.04) * 100).toFixed(2)),
   );
-  const [trBanco, setTrBanco] = useState(
-    editando?.datosTransferencia?.banco ?? "",
-  );
-  const [trCuenta, setTrCuenta] = useState(
-    editando?.datosTransferencia?.cuenta ?? "",
-  );
-  const [trTitular, setTrTitular] = useState(
-    editando?.datosTransferencia?.titular ?? "",
-  );
-  const [trReferencia, setTrReferencia] = useState(
-    editando?.datosTransferencia?.referencia ?? "",
-  );
-  const [trMotivo, setTrMotivo] = useState(
-    editando?.datosTransferencia?.motivo ?? "",
-  );
   const [modoMayoreo, setModoMayoreo] = useState(
     editando?.modoMayoreo ?? false,
   );
@@ -192,23 +186,14 @@ function SucursalFormModal({
     try {
       if (editando) {
         const pctNumber = Number(comisionPct) / 100;
-        const tieneTransferencia =
-          trBanco.trim() || trCuenta.trim() || trTitular.trim();
+        // La cuenta para transferencia ya no se edita aquí (es la del
+        // negocio): la que tenía la sucursal se queda como estaba.
         await editarSucursal(negocioId, editando.sucursalId, {
           nombre: nombre.trim(),
           direccion: direccion.trim(),
           telefono: telefono.trim() || undefined,
           cobrarComision,
           comisionTarjetaPct: Number.isFinite(pctNumber) ? pctNumber : 0.04,
-          datosTransferencia: tieneTransferencia
-            ? {
-                banco: trBanco.trim(),
-                cuenta: trCuenta.trim(),
-                titular: trTitular.trim(),
-                referencia: trReferencia.trim() || undefined,
-                motivo: trMotivo.trim() || undefined,
-              }
-            : null,
           modoMayoreo,
         });
       } else {
@@ -318,65 +303,11 @@ function SucursalFormModal({
               </div>
             </div>
 
-            <div className="space-y-2 rounded-md border bg-muted/20 p-3">
-              <p className="text-sm font-semibold">Datos de transferencia</p>
-              <p className="text-xs text-muted-foreground">
-                Mostrados al elegir transferencia en nodo-web. Vacío = ocultar.
-              </p>
-              <div className="space-y-1.5">
-                <Label htmlFor="trBanco" className="text-xs">
-                  Banco
-                </Label>
-                <Input
-                  id="trBanco"
-                  value={trBanco}
-                  onChange={(e) => setTrBanco(e.target.value)}
-                  placeholder="SANTANDER"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="trCuenta" className="text-xs">
-                  CLABE / cuenta
-                </Label>
-                <Input
-                  id="trCuenta"
-                  value={trCuenta}
-                  onChange={(e) => setTrCuenta(e.target.value)}
-                  placeholder="5579 0900 4256 7371"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="trTitular" className="text-xs">
-                  Titular
-                </Label>
-                <Input
-                  id="trTitular"
-                  value={trTitular}
-                  onChange={(e) => setTrTitular(e.target.value)}
-                  placeholder="VALERIA"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="trReferencia" className="text-xs">
-                  Referencia (opcional)
-                </Label>
-                <Input
-                  id="trReferencia"
-                  value={trReferencia}
-                  onChange={(e) => setTrReferencia(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="trMotivo" className="text-xs">
-                  Motivo (opcional)
-                </Label>
-                <Input
-                  id="trMotivo"
-                  value={trMotivo}
-                  onChange={(e) => setTrMotivo(e.target.value)}
-                />
-              </div>
-            </div>
+            <p className="rounded-md border bg-muted/20 p-3 text-xs text-muted-foreground">
+              Las cuentas para transferencia son las mismas en todas las
+              tiendas: se capturan en esta página, en «Cuentas para
+              transferencia».
+            </p>
           </>
         )}
 

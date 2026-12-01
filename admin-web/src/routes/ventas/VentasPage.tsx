@@ -16,8 +16,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  pagadaASecundaria,
   precioCobradoLinea,
   subtotalLinea,
+  textoCuentaDeVenta,
   type MovimientoPago,
   type Venta,
   type VentaArticulo,
@@ -540,6 +542,12 @@ function VentaCard({
               </span>
             </p>
           )}
+          {venta.movimiento === "pagoTransferencia" &&
+            venta.cuentaTransferencia && (
+              <p className="text-[10px] text-muted-foreground" data-cuenta-venta>
+                {textoCuentaDeVenta(venta.cuentaTransferencia)}
+              </p>
+            )}
         </div>
         {/* En mobile el pill método baja a una línea propia (col-span-3).
             En desktop se mete antes del monto (orden 2 con flex). */}
@@ -548,6 +556,7 @@ function VentaCard({
         >
           <Icono className="h-3 w-3" />
           {metodoLabel(venta.movimiento)}
+          {pagadaASecundaria(venta) && " · 2ª CUENTA"}
         </div>
       </div>
 

@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { useCarrito, subtotalItem, aVentaArticulo } from "./carritoStore";
 import { useNodoSession } from "@/hooks/useNodoSession";
 import { useSucursal } from "@/features/sucursal/useSucursal";
+import { useNegocio } from "@/features/negocio/useNegocio";
 import { UsarPuntosModal } from "@/features/puntos/UsarPuntosModal";
 import { UsarRegaloModal } from "@/features/puntos/UsarRegaloModal";
 import { REGALO_HABILITADO } from "@/features/puntos/regalo";
@@ -26,6 +27,10 @@ import {
   piezasParaMayoreo,
   ganadoCentavos,
   telefonosIguales,
+  cuentasParaCobrar,
+  cuentaAMostrar,
+  cuentaDeVenta,
+  type CuentaTransferenciaVenta,
   type MovimientoPago,
   type VentaArticulo,
 } from "@shared";
@@ -88,6 +93,8 @@ export type CobrarPayload = {
   /** Con tarjeta: el cobro se manda a la terminal Clip de la caja. Sin esto
    *  (sin terminal, sin internet o "Cobrar sin terminal") se cobra a mano. */
   terminalClip?: boolean;
+  /** Con transferencia: la cuenta que mostraba la caja al cobrar. */
+  cuentaTransferencia?: CuentaTransferenciaVenta;
   /** Cashback de mayoreo (solo cajas de mayoreo; sin amise): saldo usado en
    *  pesos (ya restado de `montoCobro`) y la cuenta. `qr`/`tarjeta` solo si
    *  usa saldo (el servidor los pide para descontar); no se guardan en la
@@ -123,7 +130,19 @@ export function PagoFooter({ onCobrar, resetSignal }: Props) {
   const { items, enTurno, vendedorIdUsuario } = useCarrito();
   const { negocioId, sucursalId, nodoId } = useNodoSession();
   const { sucursal } = useSucursal();
+  const { negocio } = useNegocio();
   const { serial: terminalSerial, enLinea } = useTerminalClip();
+
+  // Cuentas para transferencia: las del negocio (o la de la sucursal
+  // mientras el negocio no las tenga). Si la primaria falla, el cajero pide
+  // la secundaria; vale solo para esta venta.
+  const [usarSecundaria, setUsarSecundaria] = useState(false);
+  const cuentas = useMemo(
+    () => cuentasParaCobrar(negocio, sucursal),
+    [negocio, sucursal],
+  );
+  const cuentaVisible = cuentaAMostrar(cuentas, usarSecundaria);
+  const hayDosCuentas = !!(cuentas.primaria && cuentas.secundaria);
 
   // Items "desmarcados" se mantienen visibles en el carrito pero se
   // excluyen del total y del COBRAR. Mientras haya alguno, el botón
@@ -271,6 +290,7 @@ export function PagoFooter({ onCobrar, resetSignal }: Props) {
       setRegaloId(null);
       setDescuentoInvalidado(false);
       setAvisoCliente(null);
+      setUsarSecundaria(false);
       useCashbackMayoreo.getState().limpiar();
     }
   }, [items.length]);
@@ -335,6 +355,9 @@ export function PagoFooter({ onCobrar, resetSignal }: Props) {
             statusComision: comisionEnabled ? "con comision" : "sin comision",
             ...(conTerminal && !aMano ? { terminalClip: true } : {}),
           }
+        : {}),
+      ...(metodo === "pagoTransferencia" && cuentaVisible
+        ? { cuentaTransferencia: cuentaDeVenta(cuentaVisible) }
         : {}),
       ...(clientePuntos
         ? {
@@ -721,37 +744,65 @@ export function PagoFooter({ onCobrar, resetSignal }: Props) {
           </div>
         )}
 
-        {/* Datos de transferencia. Replica `consInformacionDepagoa` Android
-            (líneas 1681-1803 principal.xml): banco, titular, CLABE resaltada
-            y referencia opcional. */}
+        {/* Datos de transferencia: banco, titular, CLABE resaltada y
+            referencia opcional. Si la cuenta primaria falla, «Segunda cuenta»
+            enseña la otra (solo para esta venta) y la venta guarda a cuál se
+            pagó. */}
         {metodo === "pagoTransferencia" && (
-          <div className="rounded-[10px] bg-marca-suave px-3.5 py-2.5 text-marca-oscuro">
-            {sucursal?.datosTransferencia ? (
+          <div
+            className="rounded-[10px] bg-marca-suave px-3.5 py-2.5 text-marca-oscuro"
+            data-cuenta={cuentaVisible?.cual ?? "ninguna"}
+          >
+            {cuentaVisible ? (
               <>
-                <p className="text-base font-bold">
-                  {sucursal.datosTransferencia.banco || "Banco"}
-                </p>
-                {sucursal.datosTransferencia.titular && (
-                  <p className="text-sm">{sucursal.datosTransferencia.titular}</p>
-                )}
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    {(hayDosCuentas || cuentaVisible.cual === "secundaria") && (
+                      <p className="text-[11px] font-semibold uppercase tracking-wide">
+                        {cuentaVisible.cual === "secundaria"
+                          ? "Segunda cuenta"
+                          : "Cuenta primaria"}
+                      </p>
+                    )}
+                    <p className="text-base font-bold">
+                      {cuentaVisible.datos.banco || "Banco"}
+                    </p>
+                    {cuentaVisible.datos.titular && (
+                      <p className="text-sm">{cuentaVisible.datos.titular}</p>
+                    )}
+                  </div>
+                  {hayDosCuentas && (
+                    <button
+                      type="button"
+                      onClick={() => setUsarSecundaria((u) => !u)}
+                      className="flex h-11 shrink-0 items-center gap-1.5 rounded-lg border border-marca/40 bg-card px-3 text-sm font-semibold text-marca-oscuro transition active:scale-95 hover:bg-muted"
+                    >
+                      <ArrowLeftRight className="h-4 w-4" aria-hidden />
+                      {cuentaVisible.cual === "secundaria"
+                        ? "Cuenta primaria"
+                        : "Segunda cuenta"}
+                    </button>
+                  )}
+                </div>
                 <div className="mt-2 rounded-lg bg-card px-2.5 py-1.5">
                   <p className="text-xs font-semibold">CLABE</p>
                   <p className="text-base font-bold tabular-nums tracking-wide text-foreground">
-                    {sucursal.datosTransferencia.cuenta || "—"}
+                    {cuentaVisible.datos.cuenta}
                   </p>
                 </div>
-                {sucursal.datosTransferencia.referencia && (
+                {cuentaVisible.datos.referencia && (
                   <div className="mt-1.5 rounded-lg bg-card px-2.5 py-1.5">
                     <p className="text-xs font-semibold">Referencia</p>
                     <p className="text-base font-bold tabular-nums tracking-wide text-foreground">
-                      {sucursal.datosTransferencia.referencia}
+                      {cuentaVisible.datos.referencia}
                     </p>
                   </div>
                 )}
               </>
             ) : (
               <p className="text-sm">
-                Configura los datos de transferencia desde admin-web.
+                No hay cuenta para transferencia. Se captura en admin →
+                Sucursales.
               </p>
             )}
           </div>

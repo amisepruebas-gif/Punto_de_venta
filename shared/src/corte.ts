@@ -7,6 +7,7 @@
 // corte abierto (el admin) los saca de las ventas con estas funciones.
 
 import type { Corte, Venta } from "./schema";
+import { pagadaASecundaria } from "./transferencia";
 
 const TZ = "America/Mexico_City";
 
@@ -14,6 +15,8 @@ const TZ = "America/Mexico_City";
 export type TotalesCorte = {
   efectivo: number;
   transferencia: number;
+  /** De `transferencia`, lo que se pagó a la segunda cuenta. */
+  transferenciaSecundaria: number;
   tarjeta: number;
   /** Suma de `montoCobro` de todas sus ventas. */
   total: number;
@@ -23,7 +26,9 @@ export type TotalesCorte = {
 
 /** Lo que se necesita de una venta para sumarla a su corte. */
 export type VentaDeCorte = Pick<Venta, "nodoId" | "montoCobro" | "movimiento"> &
-  Partial<Pick<Venta, "articulos" | "fecha" | "fechaISO" | "datosPagoDividido">>;
+  Partial<
+    Pick<Venta, "articulos" | "fecha" | "fechaISO" | "datosPagoDividido" | "cuentaTransferencia">
+  >;
 
 /** Cuánto va la hora de México respecto de UTC en ese instante, en ms. */
 function desfaseMX(ms: number): number {
@@ -73,7 +78,14 @@ export function sumarVentasDeCorte(
   ventas: readonly VentaDeCorte[],
 ): TotalesCorte {
   const desde = instanteDeFechaMX(corte.fecha_inicio);
-  const t: TotalesCorte = { efectivo: 0, transferencia: 0, tarjeta: 0, total: 0, ventas: 0 };
+  const t: TotalesCorte = {
+    efectivo: 0,
+    transferencia: 0,
+    transferenciaSecundaria: 0,
+    tarjeta: 0,
+    total: 0,
+    ventas: 0,
+  };
   for (const v of ventas) {
     if (v.nodoId !== corte.nodoId) continue;
     if (!Array.isArray(v.articulos)) continue;
@@ -85,8 +97,10 @@ export function sumarVentasDeCorte(
     t.ventas += 1;
     t.total += monto;
     if (v.movimiento === "pagoEfectivo") t.efectivo += monto;
-    else if (v.movimiento === "pagoTransferencia") t.transferencia += monto;
-    else if (v.movimiento === "pagoTarjeta") t.tarjeta += monto;
+    else if (v.movimiento === "pagoTransferencia") {
+      t.transferencia += monto;
+      if (pagadaASecundaria(v)) t.transferenciaSecundaria += monto;
+    } else if (v.movimiento === "pagoTarjeta") t.tarjeta += monto;
     else if (v.movimiento === "pagoDividido" && v.datosPagoDividido) {
       const d = v.datosPagoDividido;
       t.efectivo += Number(d.efectivo) || 0;
@@ -116,6 +130,8 @@ export type ResumenCorte = {
   fondo: number;
   efectivo: number;
   transferencia: number;
+  /** De `transferencia`, lo que se pagó a la segunda cuenta. */
+  transferenciaSecundaria: number;
   tarjeta: number;
   total: number;
   /** Efectivo que debería haber en la caja: fondo + ventas en efectivo. */
@@ -128,7 +144,8 @@ export type ResumenCorte = {
  * devuelve lo guardado, que son ceros.
  */
 export function resumenDeCorte(
-  corte: Pick<Corte, "estado" | "fondoInicial" | "totalEfectivo" | "totalTransferencia" | "totalTarjeta" | "totalGeneral">,
+  corte: Pick<Corte, "estado" | "fondoInicial" | "totalEfectivo" | "totalTransferencia" | "totalTarjeta" | "totalGeneral"> &
+    Partial<Pick<Corte, "totalTransferenciaSecundaria">>,
   alMomento?: TotalesCorte | null,
 ): ResumenCorte {
   const fondo = Number(corte.fondoInicial ?? "0") || 0;
@@ -138,6 +155,9 @@ export function resumenDeCorte(
     fondo,
     efectivo,
     transferencia: vivo ? vivo.transferencia : Number(corte.totalTransferencia) || 0,
+    transferenciaSecundaria: vivo
+      ? vivo.transferenciaSecundaria
+      : Number(corte.totalTransferenciaSecundaria ?? "0") || 0,
     tarjeta: vivo ? vivo.tarjeta : Number(corte.totalTarjeta) || 0,
     total: vivo ? vivo.total : Number(corte.totalGeneral) || 0,
     esperado: fondo + efectivo,

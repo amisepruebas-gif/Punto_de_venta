@@ -34,6 +34,9 @@ export type Negocio = {
    *  default — comportamiento de fallback. Se setea explícitamente cuando
    *  el admin agrega una segunda sucursal. */
   sucursalDefaultId?: string;
+  /** Cuentas para cobrar con transferencia en todas las tiendas. Se
+   *  capturan en admin → Sucursales. */
+  cuentasTransferencia?: CuentasTransferencia;
 };
 
 // ---------- Categoría / Subcategoría (universales por negocio) ----------
@@ -77,6 +80,23 @@ export type DatosTransferencia = {
   titular: string;
   referencia?: string;
   motivo?: string;
+};
+
+/** Cuentas del negocio para cobrar con transferencia: las mismas en todas
+ *  las tiendas. La caja muestra la primaria; si falla, el cajero cambia a la
+ *  secundaria con «Segunda cuenta». Ver shared/src/transferencia.ts. */
+export type CuentasTransferencia = {
+  primaria?: DatosTransferencia;
+  secundaria?: DatosTransferencia;
+};
+
+/** A qué cuenta del negocio se pagó una venta con transferencia: la que
+ *  mostraba la caja al cobrar, copiada tal como estaba. */
+export type CuentaTransferenciaVenta = {
+  cual: "primaria" | "secundaria";
+  banco: string;
+  /** CLABE o número de la cuenta. */
+  cuenta: string;
 };
 
 /**
@@ -162,8 +182,10 @@ export type Sucursal = {
   cobrarComision?: boolean;
   /** Porcentaje (decimal). Android usa 0.04 hardcoded; aquí lo dejamos editable. */
   comisionTarjetaPct?: number;
-  /** Datos editables desde admin-web; mostrados en nodo-web al elegir
-   *  transferencia. Equivale al `transferencia_datos` SharedPreferences Android. */
+  /** Cuenta para transferencia que tenía cada sucursal. Ya no se edita: las
+   *  cuentas son las del negocio (`Negocio.cuentasTransferencia`) y esta solo
+   *  se muestra mientras el negocio no las tenga. Equivale al
+   *  `transferencia_datos` SharedPreferences Android. */
   datosTransferencia?: DatosTransferencia;
   /** Configuración del ticket que entrega esta sucursal. Editable desde
    *  admin-web (`/sucursales/:sid/ticket`). Si está ausente, nodo-web
@@ -544,6 +566,9 @@ export type Venta = {
   statusComision?: string;
   /** Cobro con la terminal Clip de esta venta (marca y últimos 4 dígitos). */
   pagoClip?: PagoClip;
+  /** Con transferencia: a qué cuenta del negocio se pagó. Las ventas de antes
+   *  no lo traen (solo había una cuenta: la primaria). */
+  cuentaTransferencia?: CuentaTransferenciaVenta;
 
   /** Contraseña temporal de puntos a imprimir en el ticket (solo al vincular un
    *  cliente registrado a esta venta). No se persiste en Firestore. */
@@ -586,6 +611,9 @@ export type Corte = {
   fecha_fin?: string;
   totalEfectivo: string;
   totalTransferencia: string;
+  /** De `totalTransferencia`, lo que se pagó a la segunda cuenta. Sin el
+   *  campo (cortes de antes) = "0". */
+  totalTransferenciaSecundaria?: string;
   totalTarjeta: string;
   totalGeneral: string;
   /** Fondo de caja inicial al abrir el corte. Reportado APARTE en el

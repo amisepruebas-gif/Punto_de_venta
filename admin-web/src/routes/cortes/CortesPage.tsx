@@ -163,7 +163,16 @@ function CorteCard({
       <div className="mt-3 grid grid-cols-2 gap-1 text-sm sm:grid-cols-3">
         <Kpi nombre="fondo" label="Fondo inicial" value={`$${r.fondo.toFixed(0)}`} />
         <Kpi nombre="efectivo" label="Efectivo (ventas)" value={pesos(r.efectivo)} />
-        <Kpi nombre="transferencia" label="Transferencia" value={pesos(r.transferencia)} />
+        <Kpi
+          nombre="transferencia"
+          label="Transferencia"
+          value={pesos(r.transferencia)}
+          nota={
+            !sinDato && r.transferenciaSecundaria > 0
+              ? `Primaria ${pesos(r.transferencia - r.transferenciaSecundaria)} · 2ª cuenta ${pesos(r.transferenciaSecundaria)}`
+              : undefined
+          }
+        />
         <Kpi nombre="tarjeta" label="Tarjeta" value={pesos(r.tarjeta)} />
         <Kpi nombre="total" label="Total ventas" value={pesos(r.total)} strong />
         <Kpi nombre="esperado" label="Esperado en caja" value={pesos(r.esperado)} strong />
@@ -186,11 +195,14 @@ function Kpi({
   label,
   value,
   strong,
+  nota,
 }: {
   nombre: string;
   label: string;
   value: string;
   strong?: boolean;
+  /** Renglón chico debajo del valor. */
+  nota?: string;
 }) {
   return (
     <div
@@ -201,6 +213,11 @@ function Kpi({
       <p className={`text-base ${strong ? "font-bold" : "font-semibold"}`}>
         {value}
       </p>
+      {nota && (
+        <p className="text-[11px] text-muted-foreground" data-kpi-nota>
+          {nota}
+        </p>
+      )}
     </div>
   );
 }

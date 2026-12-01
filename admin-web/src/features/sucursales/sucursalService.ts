@@ -2,7 +2,11 @@ import { doc, updateDoc, deleteField } from "firebase/firestore";
 import { db } from "@/firebase/config";
 import { fnCrearSucursal } from "@/firebase/callables";
 import { paths } from "@shared";
-import type { DatosTransferencia, TicketConfig } from "@shared";
+import type {
+  CuentasTransferencia,
+  DatosTransferencia,
+  TicketConfig,
+} from "@shared";
 
 export async function crearSucursal(params: {
   negocioId: string;
@@ -43,6 +47,19 @@ export async function editarSucursal(
     payload.ticketConfig = deleteField();
   }
   await updateDoc(doc(db, paths.sucursal(negocioId, sucursalId)), payload);
+}
+
+/**
+ * Guarda las cuentas del negocio para cobrar con transferencia (las mismas en
+ * todas las tiendas). Reemplaza las dos completas.
+ */
+export async function guardarCuentasTransferencia(
+  negocioId: string,
+  cuentas: CuentasTransferencia,
+): Promise<void> {
+  await updateDoc(doc(db, paths.negocio(negocioId)), {
+    cuentasTransferencia: cuentas,
+  });
 }
 
 /**

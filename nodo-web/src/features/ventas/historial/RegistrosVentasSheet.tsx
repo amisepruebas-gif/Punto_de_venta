@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useNodoSession } from "@/hooks/useNodoSession";
-import { ymdMX } from "@shared";
+import { pagadaASecundaria, ymdMX } from "@shared";
 import type { MovimientoPago, Venta, VentaArticulo } from "@shared";
 import { useVentasDia } from "./useVentasDia";
 import { CalendarioMesModal } from "./CalendarioMesModal";
@@ -210,6 +210,7 @@ function VentaCard({ venta, numero }: { venta: Venta; numero: number }) {
         >
           <Icono className="h-3 w-3" />
           {metodoLabel(venta.movimiento)}
+          {pagadaASecundaria(venta) && " · 2ª CUENTA"}
         </div>
         <div className="shrink-0 text-right leading-tight">
           <p className="text-base font-bold tabular-nums">
