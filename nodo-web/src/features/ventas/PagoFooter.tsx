@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeftRight,
+  BadgePercent,
   Banknote,
   Check,
   Coins,
@@ -19,6 +20,12 @@ import { UsarRegaloModal } from "@/features/puntos/UsarRegaloModal";
 import { REGALO_HABILITADO } from "@/features/puntos/regalo";
 import { useTerminalClip } from "@/features/clip/useTerminalClip";
 import { CashbackMayoreoModal } from "@/features/cashbackMayoreo/CashbackMayoreoModal";
+import { ClienteEspecialModal } from "@/features/clienteEspecial/ClienteEspecialModal";
+import {
+  useClienteDeLaVenta,
+  useClienteEspecial,
+  useEscucharClientesEspeciales,
+} from "@/features/clienteEspecial/clienteEspecialStore";
 import {
   useCashbackMayoreo,
   useConfigCashbackMayoreoCaja,
@@ -30,6 +37,9 @@ import {
   cuentasParaCobrar,
   cuentaAMostrar,
   cuentaDeVenta,
+  estadoClienteEspecial,
+  textoEstadoClienteEspecial,
+  type ClienteEspecialVenta,
   type CuentaTransferenciaVenta,
   type MovimientoPago,
   type VentaArticulo,
@@ -95,6 +105,8 @@ export type CobrarPayload = {
   terminalClip?: boolean;
   /** Con transferencia: la cuenta que mostraba la caja al cobrar. */
   cuentaTransferencia?: CuentaTransferenciaVenta;
+  /** Cliente con precio especial (cajas de mayoreo). */
+  clienteEspecial?: ClienteEspecialVenta;
   /** Cashback de mayoreo (solo cajas de mayoreo; sin amise): saldo usado en
    *  pesos (ya restado de `montoCobro`) y la cuenta. `qr`/`tarjeta` solo si
    *  usa saldo (el servidor los pide para descontar); no se guardan en la
@@ -212,6 +224,18 @@ export function PagoFooter({ onCobrar, resetSignal }: Props) {
   // reemplaza al de amise. El cliente y lo que usa viven en su store para que
   // el buscador pueda abrir el modal al escanear un QR o una tarjeta.
   const esMayoreo = !!sucursal?.modoMayoreo;
+
+  // Cliente con precio especial (solo cajas de mayoreo; aparte del cashback):
+  // con él activo, el carrito cobra el precio especial desde las piezas del
+  // mayoreo.
+  useEscucharClientesEspeciales(esMayoreo);
+  const clienteEsp = useClienteDeLaVenta();
+  const estadoEsp =
+    esMayoreo && clienteEsp ? estadoClienteEspecial(clienteEsp, Date.now()) : null;
+  const especialActivo = !!estadoEsp?.activo;
+  useEffect(() => {
+    useCarrito.getState().setPrecioEspecial(especialActivo);
+  }, [especialActivo]);
   const cbmCliente = useCashbackMayoreo((s) => s.cliente);
   const cbmUsarCent = useCashbackMayoreo((s) => s.usarCentavos);
   const cbmModalAbierto = useCashbackMayoreo((s) => s.modalAbierto);
@@ -292,6 +316,7 @@ export function PagoFooter({ onCobrar, resetSignal }: Props) {
       setAvisoCliente(null);
       setUsarSecundaria(false);
       useCashbackMayoreo.getState().limpiar();
+      useClienteEspecial.getState().quitar();
     }
   }, [items.length]);
 
@@ -376,6 +401,15 @@ export function PagoFooter({ onCobrar, resetSignal }: Props) {
             ...(regaloId.codigo ? { regaloCodigo: regaloId.codigo } : {}),
             ...(regaloId.phone ? { regaloPhone: regaloId.phone } : {}),
             ...(regaloId.email ? { regaloEmail: regaloId.email } : {}),
+          }
+        : {}),
+      ...(esMayoreo && clienteEsp
+        ? {
+            clienteEspecial: {
+              telefono: clienteEsp.telefono,
+              nombre: clienteEsp.nombre,
+              precioEspecial: especialActivo,
+            },
           }
         : {}),
       ...(esMayoreo && cbmCliente
@@ -492,6 +526,7 @@ export function PagoFooter({ onCobrar, resetSignal }: Props) {
       className="flex shrink-0 flex-col gap-2 rounded-xl border bg-card p-3 min-[860px]:min-h-0 min-[860px]:w-[22rem] min-[860px]:p-4"
     >
       {esMayoreo && <CashbackMayoreoModal maxPesos={maxCbmPesos} />}
+      {esMayoreo && <ClienteEspecialModal />}
       <UsarPuntosModal
         open={usarPuntosOpen && !esMayoreo}
         maxTotal={maxCashbackAplicable}
@@ -554,7 +589,9 @@ export function PagoFooter({ onCobrar, resetSignal }: Props) {
           {/* Sin tarjetas de regalo (REGALO_HABILITADO = false) queda solo Cashback. */}
           <div
             className={`grid w-[12.5rem] shrink-0 gap-2 min-[860px]:w-auto ${
-              REGALO_HABILITADO ? "grid-rows-2 min-[860px]:grid-cols-2 min-[860px]:grid-rows-1" : ""
+              REGALO_HABILITADO || esMayoreo
+                ? "grid-rows-2 min-[860px]:grid-cols-2 min-[860px]:grid-rows-1"
+                : ""
             }`}
           >
             {esMayoreo ? (
@@ -603,8 +640,31 @@ export function PagoFooter({ onCobrar, resetSignal }: Props) {
                 onClick={() => setUsarRegaloOpen(true)}
               />
             )}
+            {esMayoreo && (
+              <BotonLealtad
+                activo={especialActivo}
+                Icono={clienteEsp ? Check : BadgePercent}
+                etiqueta={
+                  clienteEsp
+                    ? `${especialActivo ? "Especial" : "Sin especial"} ${clienteEsp.nombre.split(" ")[0]}`
+                    : "Cliente especial"
+                }
+                onClick={() => useClienteEspecial.getState().abrir()}
+              />
+            )}
           </div>
         </div>
+        {esMayoreo && clienteEsp && estadoEsp && (
+          <p
+            className={`rounded-[10px] px-3 py-1.5 text-[12.5px] ${
+              especialActivo ? "bg-cobro-suave text-cobro-texto" : "bg-muted text-muted-foreground"
+            }`}
+            data-cliente-especial={especialActivo ? "activo" : "inactivo"}
+          >
+            <span className="font-semibold">{clienteEsp.nombre}</span> ·{" "}
+            {textoEstadoClienteEspecial(estadoEsp)}
+          </p>
+        )}
 
         {/* Forma de pago */}
         <div

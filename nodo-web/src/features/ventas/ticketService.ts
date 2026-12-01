@@ -102,7 +102,8 @@ export async function generarTicketPDF(params: {
           text:
             a.nombrePublico +
             (a.talla ? ` (${a.talla})` : "") +
-            (a.mayoreoAply ? " · mayoreo" : ""),
+            (a.mayoreoAply ? " · mayoreo" : "") +
+            (a.especialAply ? " · especial" : ""),
         },
         { text: `$${precio.toFixed(2)}`, alignment: "right" },
         { text: `$${subtotalLinea(a).toFixed(2)}`, alignment: "right" },

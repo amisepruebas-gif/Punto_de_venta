@@ -144,6 +144,13 @@ export function formatearTicketEscPos(
         `[L]<font size='small'>MENUDEO $${precioFinal} c/u</font>` +
           `[R]<b>$${subtotal}</b>\n`,
       );
+    } else if (a.especialAply) {
+      // Cliente con precio especial (caja de mayoreo): el precio va en
+      // `precio` (sin descuento).
+      out.push(
+        `[L]<font size='small'>ESPECIAL $${precioFinal} c/u</font>` +
+          `[R]<b>$${subtotal}</b>\n`,
+      );
     } else if (a.mayoreoAply) {
       // Igual que el ticket del Android nodo_1: "MAYOREO $precio c/u".
       out.push(

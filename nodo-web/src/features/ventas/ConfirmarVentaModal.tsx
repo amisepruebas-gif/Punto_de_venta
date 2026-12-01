@@ -258,6 +258,11 @@ export function ConfirmarVentaModal({ data, onCancel, onConfirm }: Props) {
                             · Menudeo
                           </span>
                         )}
+                        {a.especialAply && (
+                          <span className="ml-1 font-bold uppercase text-emerald-600">
+                            · Especial
+                          </span>
+                        )}
                       </span>
                       {a.seña && (
                         <span

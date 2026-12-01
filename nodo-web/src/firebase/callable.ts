@@ -1,6 +1,6 @@
 import { httpsCallable, type HttpsCallable } from "firebase/functions";
 import { functions } from "./config";
-import type { CobroClip } from "@shared";
+import type { ClienteEspecial, CobroClip } from "@shared";
 
 // ============================================================
 // Tipos de Cloud Functions (mismo contrato que functions/index.js)
@@ -425,3 +425,13 @@ export const fnReponerPinCashbackMayoreo = callable<
   { telefono: string; verificado: true },
   { pin: string }
 >("reponerPinCashbackMayoreo");
+
+// ---------- Clientes con precio especial (cajas de mayoreo) ----------
+export const fnRegistrarClienteEspecial = callable<
+  { nombre: string; telefono: string; tarjeta?: string },
+  { cliente: ClienteEspecial }
+>("registrarClienteEspecial");
+export const fnLigarTarjetaClienteEspecial = callable<
+  { telefono: string; tarjeta: string },
+  { tarjeta: string }
+>("ligarTarjetaClienteEspecial");

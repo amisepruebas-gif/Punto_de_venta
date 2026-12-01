@@ -19,6 +19,7 @@ import { useTecladoFisico } from "@/hooks/useTecladoFisico";
 import { useUbicacionStock } from "@/features/sucursal/useUbicacionStock";
 import { useSucursal } from "@/features/sucursal/useSucursal";
 import { useCashbackMayoreo } from "@/features/cashbackMayoreo/cashbackMayoreoStore";
+import { useClienteEspecial } from "@/features/clienteEspecial/clienteEspecialStore";
 import {
   articuloVisibleEnSucursal,
   coincidePalabras,
@@ -217,7 +218,19 @@ export const BuscadorArticulo = forwardRef<BuscadorArticuloHandle, Props>(
     );
     if (!r) {
       const t = texto.trim();
-      if (modoMayoreo && /^\d{13}$/.test(t) && ean13Ok(t)) return abrirCashback(t);
+      if (modoMayoreo && /^\d{13}$/.test(t) && ean13Ok(t)) {
+        // Tarjeta de un cliente con precio especial (lista guardada en la
+        // tablet: también sin internet): se pone en la venta. Si no, es del
+        // cashback, como siempre.
+        const especial = useClienteEspecial.getState().lista?.find((c) => c.tarjeta === t);
+        if (especial) {
+          setQ("");
+          setAbierto(false);
+          useClienteEspecial.getState().poner(especial);
+          return true;
+        }
+        return abrirCashback(t);
+      }
       return false;
     }
     setQ("");

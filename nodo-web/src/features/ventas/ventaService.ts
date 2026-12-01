@@ -29,6 +29,7 @@ import {
   type PagoClip,
   type CashbackMayoreoVenta,
   type CuentaTransferenciaVenta,
+  type ClienteEspecialVenta,
 } from "@shared";
 import {
   aplicarStockEnTx,
@@ -78,6 +79,9 @@ export type NuevaVentaInput = {
   pagoClip?: PagoClip;
   /** Con transferencia: la cuenta del negocio que mostró la caja. */
   cuentaTransferencia?: CuentaTransferenciaVenta;
+  /** Cliente con precio especial (cajas de mayoreo): el servidor suma la
+   *  venta a su mes (`acumularCompraClienteEspecial`). */
+  clienteEspecial?: ClienteEspecialVenta;
   /**
    * false: si la transacción falla, NO caer al modo offline sino lanzar el
    * error. Lo usa la caja al terminar una venta ya cobrada con terminal tras
@@ -320,6 +324,13 @@ function buildVenta(p: NuevaVentaInput & {
     v.descuentoCashbackMayoreo = p.descuentoCashbackMayoreo;
   }
   if (p.cashbackMayoreo?.telefono) v.cashbackMayoreo = p.cashbackMayoreo;
+  if (p.clienteEspecial?.telefono) {
+    v.clienteEspecial = {
+      telefono: p.clienteEspecial.telefono,
+      nombre: p.clienteEspecial.nombre,
+      precioEspecial: p.clienteEspecial.precioEspecial === true,
+    };
+  }
   if (p.sobreventa) v.sobreventa = true;
   return v;
 }

@@ -401,6 +401,11 @@ function CarritoRow({ itemKey }: { itemKey: string }) {
               Menudeo
             </p>
           )}
+          {it.especialAply && (
+            <p className="text-[11px] font-bold uppercase text-cobro-texto" data-especial>
+              Especial
+            </p>
+          )}
           <p className="text-[17px] font-bold tabular-nums">
             ${subtotal.toFixed(0)}
           </p>

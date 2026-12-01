@@ -49,6 +49,9 @@ function Contenido({ onClose, cobros, loading }: Omit<Props, "open">) {
   const items = useCarrito((s) => s.items);
   const enTurno = useCarrito((s) => s.enTurno);
   const ponerCobroEspecial = useCarrito((s) => s.ponerCobroEspecial);
+  // Con cliente especial activo, desde las piezas del mayoreo se cotiza su
+  // precio especial (igual que lo cobra el carrito).
+  const precioEspecial = useCarrito((s) => s.precioEspecialActivo);
   const [elegidoId, setElegidoId] = useState<string | null>(null);
   // `null` = todavía no la toca: se propone la que ya lleva o el mínimo.
   const [cantidad, setCantidad] = useState<string | null>(null);
@@ -78,6 +81,7 @@ function Contenido({ onClose, cobros, loading }: Omit<Props, "open">) {
           elegido,
           n,
           items.filter((i) => i.key !== llaveCobroEspecial(elegido.id)),
+          { precioEspecial },
         )
       : null;
 
@@ -230,7 +234,7 @@ function Contenido({ onClose, cobros, loading }: Omit<Props, "open">) {
                         cotizacion.menudeo ? "text-aviso" : "text-cobro-texto"
                       }`}
                     >
-                      {cotizacion.menudeo ? "Menudeo" : "Mayoreo"}
+                      {cotizacion.menudeo ? "Menudeo" : cotizacion.especial ? "Especial" : "Mayoreo"}
                     </span>
                   </span>
                   <span className="text-xl font-bold">{pesos(cotizacion.total)}</span>
