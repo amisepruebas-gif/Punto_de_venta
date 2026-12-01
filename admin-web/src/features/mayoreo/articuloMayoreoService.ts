@@ -77,9 +77,10 @@ export type ArticuloMayoreoInput = {
   tieneVariaciones: boolean;
   variaciones: VariacionMayoreoInput[];
   precioPropio: boolean;
-  /** Solo con `precioPropio`. */
+  /** Solo con `precioPropio` (el especial es opcional). */
   precio: string;
   menudeo: string;
+  especial?: string;
   /** Precio de compra: obligatorio y mayor que 0. */
   costo: string;
   generoId: string;
@@ -102,6 +103,7 @@ function validar(input: ArticuloMayoreoInput, precios: PreciosMayoreo | null): v
       precioPropio: input.precioPropio,
       precio: input.precio,
       menudeo: input.menudeo,
+      especial: input.especial ?? "",
     },
     precios,
   );
@@ -112,10 +114,13 @@ function nivelDe(
   input: ArticuloMayoreoInput,
   precios: PreciosMayoreo | null,
 ): PrecioMayoreoNivel {
-  if (input.precioPropio) return nivelDeTexto(input.precio, input.menudeo);
+  if (input.precioPropio) {
+    return nivelDeTexto(input.precio, input.menudeo, input.especial ?? "");
+  }
   const heredado = resolverPrecioHeredado(input, precios);
   if (!heredado) throw new Error("Esta categoría todavía no tiene precio de mayoreo");
-  return { precio: heredado.precio, menudeo: heredado.menudeo };
+  const { origen: _o, ...nivel } = heredado;
+  return nivel;
 }
 
 function nombreFinal(input: ArticuloMayoreoInput, otrosNombres: readonly string[]): string {
@@ -317,6 +322,8 @@ export async function actualizarArticuloMayoreo(
     else quitar.push("etiquetas");
     if (input.precioPropio) quitar.push("heredaPrecio");
     else campos.heredaPrecio = true;
+    // Sin precio especial en su nivel: se borra el que tuviera.
+    if (campos.precioEspecial === undefined) quitar.push("precioEspecial");
     if (subvariaciones.length > 0) campos.subvariaciones = subvariaciones;
     else quitar.push("subvariaciones");
     if (imagenPrincipal) {

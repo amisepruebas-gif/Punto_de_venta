@@ -4,6 +4,7 @@ import { db } from "@/firebase/config";
 import { trackSnapshot } from "@/lib/firestoreStats";
 import { useNegocio } from "@/hooks/useNegocio";
 import {
+  especialDeNivel,
   nivelPrecioValido,
   paths,
   type PrecioMayoreoNivel,
@@ -63,9 +64,26 @@ export async function guardarPrecioMayoreo(
   if (valor !== null && !nivelPrecioValido(valor)) {
     throw new Error("El precio de mayoreo y el menudeo no son válidos");
   }
+  if (valor !== null && valor.especial !== undefined && especialDeNivel(valor) === undefined) {
+    throw new Error("El precio especial debe ser mayor que 0 y menor que el de mayoreo");
+  }
+  // Con merge, un campo que no se escribe se conserva: el especial se borra
+  // a propósito cuando ya no viene.
+  const especial = valor === null ? undefined : especialDeNivel(valor);
   await setDoc(
     doc(db, paths.preciosMayoreo(negocioId)),
-    { [nivel]: { [id]: valor ?? deleteField() } },
+    {
+      [nivel]: {
+        [id]:
+          valor === null
+            ? deleteField()
+            : {
+                precio: valor.precio,
+                menudeo: valor.menudeo,
+                especial: especial ?? deleteField(),
+              },
+      },
+    },
     { merge: true },
   );
 }

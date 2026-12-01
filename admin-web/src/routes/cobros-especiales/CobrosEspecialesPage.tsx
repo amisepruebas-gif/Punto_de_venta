@@ -275,11 +275,36 @@ function CobroEspecialFormModal({
           </p>
         </div>
 
+        <div className="space-y-1.5">
+          <Label htmlFor="ce-especial">Precio especial (opcional)</Label>
+          <Input
+            id="ce-especial"
+            type="number"
+            inputMode="decimal"
+            step="0.01"
+            min="0"
+            value={form.especial}
+            onChange={(e) => poner("especial", e.target.value)}
+            placeholder="Sin precio especial"
+            className="sm:max-w-[10rem]"
+          />
+          <p className="text-[11px] text-muted-foreground">
+            Para clientes especiales activos, desde las mismas piezas que el
+            mayoreo. Menor que el de mayoreo.
+          </p>
+        </div>
+
         {ejemplo && (
           <p className="rounded-md bg-muted px-3 py-2 text-sm tabular-nums" data-ejemplo>
             {ejemplo.minPz - 1} {ejemplo.minPz - 1 === 1 ? "pieza" : "piezas"} = $
             {cotizarCobroEspecial(ejemplo, ejemplo.minPz - 1).total} · {ejemplo.minPz}{" "}
             piezas = ${cotizarCobroEspecial(ejemplo, ejemplo.minPz).total}
+            {ejemplo.especial !== undefined && (
+              <>
+                {" "}· cliente especial: $
+                {cotizarCobroEspecial(ejemplo, ejemplo.minPz, [], { precioEspecial: true }).total}
+              </>
+            )}
           </p>
         )}
 

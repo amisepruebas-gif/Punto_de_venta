@@ -32,6 +32,7 @@ import {
 } from "@/features/mayoreo/articuloMayoreoService";
 import { EtiquetasFinales } from "@/features/mayoreo/EtiquetasFinales";
 import { PrecioCategoriaInline } from "@/features/mayoreo/PrecioCategoriaInline";
+import { textoPrecioMayoreo } from "@/features/mayoreo/PrecioMayoreoModal";
 import { usePreciosMayoreo } from "@/features/mayoreo/preciosMayoreoService";
 import { EtiquetasChips } from "@/routes/articulos/ArticuloEditPage";
 import {
@@ -73,6 +74,7 @@ type FormState = {
   precioPropio: boolean;
   precio: string;
   menudeo: string;
+  especial: string;
   costo: string;
   generoId: string;
   etiquetas: string[];
@@ -126,6 +128,7 @@ function formDe(a: Articulo): FormState {
     precioPropio: propio,
     precio: propio ? (a.precioVenta ?? "") : "",
     menudeo: propio ? (a.precioMenudeo ?? "") : "",
+    especial: propio ? (a.precioEspecial ?? "") : "",
     costo: Number(a.preciCompra) ? String(a.preciCompra) : "",
     generoId: a.generoId ?? "",
     etiquetas: a.etiquetas ?? [],
@@ -176,6 +179,7 @@ function FormularioMayoreo() {
     precioPropio: false,
     precio: "",
     menudeo: "",
+    especial: "",
     costo: "",
     generoId: "",
     etiquetas: [],
@@ -376,6 +380,7 @@ function FormularioMayoreo() {
         precioPropio: form.precioPropio,
         precio: form.precio,
         menudeo: form.menudeo,
+        especial: form.especial,
       },
       precios,
     );
@@ -409,6 +414,7 @@ function FormularioMayoreo() {
       precioPropio: form.precioPropio,
       precio: form.precio,
       menudeo: form.menudeo,
+      especial: form.especial,
       costo: form.costo,
       generoId: form.generoId,
       etiquetas: form.etiquetas,
@@ -694,9 +700,7 @@ function FormularioMayoreo() {
         {!form.precioPropio &&
           (heredado ? (
             <div className="rounded-md bg-muted px-3 py-2 text-sm">
-              <p className="font-medium">
-                Mayoreo ${heredado.precio} · Menudeo ${heredado.menudeo}
-              </p>
+              <p className="font-medium">{textoPrecioMayoreo(heredado)}</p>
               <p className="text-xs text-muted-foreground">
                 {heredado.origen === "subcategoria"
                   ? `Es el precio de la subcategoría ${subcategoria?.nombre ?? ""}.`
@@ -755,6 +759,23 @@ function FormularioMayoreo() {
               />
               <p className="text-[11px] text-muted-foreground">
                 Se cobra cuando el ticket lleva menos de {PIEZAS_MAYOREO} piezas.
+              </p>
+            </div>
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label htmlFor="especial">Precio especial (opcional)</Label>
+              <Input
+                id="especial"
+                type="number"
+                inputMode="decimal"
+                step="0.01"
+                min="0"
+                value={form.especial}
+                onChange={(e) => set("especial", e.target.value)}
+                placeholder="Sin precio especial"
+              />
+              <p className="text-[11px] text-muted-foreground">
+                Para clientes especiales activos, desde {PIEZAS_MAYOREO} piezas.
+                Menor que el de mayoreo.
               </p>
             </div>
           </div>

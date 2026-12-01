@@ -24,6 +24,7 @@ import {
   MessagesSquare,
   Link2,
   HandCoins,
+  BadgePercent,
   Warehouse,
   Zap,
 } from "lucide-react";
@@ -60,6 +61,7 @@ const NAV: NavItem[] = [
   { to: "/apartados", label: "Apartados", icon: Bookmark },
   { to: "/cashback-mayoreo", label: "Cashback mayoreo", icon: HandCoins },
   { to: "/cobros-especiales", label: "Cobros especiales", icon: Zap },
+  { to: "/clientes-especiales", label: "Clientes especiales", icon: BadgePercent },
   { to: "/reportes/mas-vendidos", label: "Más vendidos", icon: BarChart3 },
   { to: "/reportes/articulo", label: "Por artículo", icon: Package },
   { to: "/chat", label: "Chat", icon: MessageSquare },

@@ -246,9 +246,11 @@ export type ArticuloMayoreoEntrada = {
   /** Precio de compra, como texto. Obligatorio y mayor que 0. */
   costo: string;
   precioPropio: boolean;
-  /** Solo con `precioPropio`: los dos precios como texto. */
+  /** Solo con `precioPropio`: los precios como texto (el especial es
+   *  opcional). */
   precio: string;
   menudeo: string;
+  especial?: string;
 };
 
 /** Valida el registro simplificado: categoría, subcategoría y género
@@ -269,7 +271,7 @@ export function validarArticuloMayoreo(
   if (!costoTxt || !Number.isFinite(costo) || costo <= 0) {
     return "Falta el precio de compra";
   }
-  if (e.precioPropio) return validarPrecioNivel(e.precio, e.menudeo);
+  if (e.precioPropio) return validarPrecioNivel(e.precio, e.menudeo, e.especial ?? "");
   if (!resolverPrecioHeredado(e, precios)) {
     return "Esta categoría todavía no tiene precio de mayoreo: captúralo o marca «Este artículo tiene precio diferente»";
   }

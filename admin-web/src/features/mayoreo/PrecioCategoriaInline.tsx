@@ -18,11 +18,12 @@ export function PrecioCategoriaInline({
 }) {
   const [precio, setPrecio] = useState("");
   const [menudeo, setMenudeo] = useState("");
+  const [especial, setEspecial] = useState("");
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function guardar() {
-    const problema = validarPrecioNivel(precio, menudeo);
+    const problema = validarPrecioNivel(precio, menudeo, especial);
     if (problema) {
       setError(problema);
       return;
@@ -30,7 +31,7 @@ export function PrecioCategoriaInline({
     setGuardando(true);
     setError(null);
     try {
-      await guardarPrecioMayoreo(negocioId, "categorias", categoriaId, nivelDeTexto(precio, menudeo));
+      await guardarPrecioMayoreo(negocioId, "categorias", categoriaId, nivelDeTexto(precio, menudeo, especial));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -44,7 +45,7 @@ export function PrecioCategoriaInline({
         <strong>{categoriaNombre}</strong> todavía no tiene precio de mayoreo. Ponlo aquí: vale
         para todos sus artículos.
       </p>
-      <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+      <div className="grid gap-3 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">
         <div className="space-y-1.5">
           <Label htmlFor="cat-precio">Precio de mayoreo</Label>
           <Input
@@ -67,6 +68,18 @@ export function PrecioCategoriaInline({
             min="0"
             value={menudeo}
             onChange={(e) => setMenudeo(e.target.value)}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="cat-especial">Especial (opcional)</Label>
+          <Input
+            id="cat-especial"
+            type="number"
+            inputMode="decimal"
+            step="0.01"
+            min="0"
+            value={especial}
+            onChange={(e) => setEspecial(e.target.value)}
           />
         </div>
         <Button type="button" onClick={guardar} disabled={guardando}>

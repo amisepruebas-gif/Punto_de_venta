@@ -89,9 +89,15 @@ export async function guardarCobroEspecial(
     activo: editando ? editando.activo !== false : true,
     creado: editando?.creado ?? Date.now(),
   };
+  // Con merge, un campo que no se escribe se conserva: el precio especial se
+  // borra a propósito cuando ya no viene.
   await setDoc(
     doc(db, paths.cobrosEspeciales(negocioId)),
-    { opciones: { [id]: valor } },
+    {
+      opciones: {
+        [id]: { ...valor, ...(valor.especial === undefined ? { especial: deleteField() } : {}) },
+      },
+    },
     { merge: true },
   );
 }

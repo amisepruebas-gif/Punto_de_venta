@@ -565,6 +565,15 @@ function VentaCard({
           Apartado · {venta.idApartado}
         </div>
       )}
+      {venta.clienteEspecial && (
+        <div
+          className="border-b bg-emerald-50 px-3 py-1 text-[11px] font-medium text-emerald-900"
+          data-cliente-especial
+        >
+          Cliente especial · {venta.clienteEspecial.nombre}
+          {venta.clienteEspecial.precioEspecial ? " (con precio especial)" : " (sin precio especial)"}
+        </div>
+      )}
 
       <ul className="divide-y">
         {venta.articulos.map((a, i) => (
@@ -652,6 +661,9 @@ function ArticuloRow({
           )}
           {a.menudeoAply && (
             <span className="ml-1 font-semibold text-amber-800">MENUDEO</span>
+          )}
+          {a.especialAply && (
+            <span className="ml-1 font-semibold text-emerald-700">ESPECIAL</span>
           )}
         </p>
         <p className="text-sm font-bold tabular-nums">${subtotal}</p>

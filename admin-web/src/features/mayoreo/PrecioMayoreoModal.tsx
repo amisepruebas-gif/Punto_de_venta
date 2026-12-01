@@ -4,6 +4,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   PIEZAS_MAYOREO,
+  especialDeNivel,
   nivelDeTexto,
   validarPrecioNivel,
   type PrecioMayoreoNivel,
@@ -13,9 +14,12 @@ import {
   type NivelPrecioMayoreo,
 } from "./preciosMayoreoService";
 
-/** «Mayoreo $22 · Menudeo $30». */
+/** «Mayoreo $22 · Menudeo $30» (+ «· Especial $20» si tiene). */
 export function textoPrecioMayoreo(n: PrecioMayoreoNivel): string {
-  return `Mayoreo $${n.precio} · Menudeo $${n.menudeo}`;
+  const especial = especialDeNivel(n);
+  return `Mayoreo $${n.precio} · Menudeo $${n.menudeo}${
+    especial !== undefined ? ` · Especial $${especial}` : ""
+  }`;
 }
 
 /**
@@ -45,6 +49,9 @@ export function PrecioMayoreoModal({
   const esSub = nivel === "subcategorias";
   const [precio, setPrecio] = useState(actual ? String(actual.precio) : "");
   const [menudeo, setMenudeo] = useState(actual ? String(actual.menudeo) : "");
+  const [especial, setEspecial] = useState(
+    actual && especialDeNivel(actual) !== undefined ? String(actual.especial) : "",
+  );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -62,12 +69,12 @@ export function PrecioMayoreoModal({
 
   function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const problema = validarPrecioNivel(precio, menudeo);
+    const problema = validarPrecioNivel(precio, menudeo, especial);
     if (problema) {
       setError(problema);
       return;
     }
-    void guardar(nivelDeTexto(precio, menudeo));
+    void guardar(nivelDeTexto(precio, menudeo, especial));
   }
 
   return (
@@ -130,6 +137,23 @@ export function PrecioMayoreoModal({
         <p className="text-[11px] text-muted-foreground">
           El menudeo se cobra cuando el ticket lleva menos de {PIEZAS_MAYOREO} piezas.
         </p>
+        <div className="space-y-1.5">
+          <Label htmlFor="pm-especial">Precio especial (opcional)</Label>
+          <Input
+            id="pm-especial"
+            type="number"
+            inputMode="decimal"
+            step="0.01"
+            min="0"
+            value={especial}
+            onChange={(e) => setEspecial(e.target.value)}
+            placeholder="Sin precio especial"
+          />
+          <p className="text-[11px] text-muted-foreground">
+            Para clientes especiales activos, desde {PIEZAS_MAYOREO} piezas en
+            lugar del de mayoreo. Menor que el de mayoreo.
+          </p>
+        </div>
 
         {error && (
           <p className="text-sm text-destructive" role="alert">
