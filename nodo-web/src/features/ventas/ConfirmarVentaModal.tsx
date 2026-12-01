@@ -309,6 +309,9 @@ export function ConfirmarVentaModal({ data, onCancel, onConfirm }: Props) {
 
             <p className="pt-2 text-center text-[12px] font-bold uppercase tracking-wider">
               {METODO_LABEL[data.movimiento]}
+              {data.movimiento === "pagoTransferencia" &&
+                data.cuentaTransferencia?.cual === "secundaria" &&
+                " · 2ª cuenta"}
             </p>
 
             {/* Pie */}

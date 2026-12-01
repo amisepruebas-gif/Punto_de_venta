@@ -482,6 +482,8 @@ export function PagoFooter({ onCobrar, resetSignal }: Props) {
       : `Faltan ${pesos(faltan)} por recibir`
     : metodo === "pagoTarjeta"
     ? `Tarjeta${conTerminal ? " · terminal Clip" : ""}${comisionEnabled ? " · con comisión" : ""}`
+    : cuentaVisible?.cual === "secundaria"
+    ? "Transferencia · 2ª cuenta"
     : "Transferencia";
 
   return (
@@ -779,8 +781,8 @@ export function PagoFooter({ onCobrar, resetSignal }: Props) {
                     >
                       <ArrowLeftRight className="h-4 w-4" aria-hidden />
                       {cuentaVisible.cual === "secundaria"
-                        ? "Cuenta primaria"
-                        : "Segunda cuenta"}
+                        ? "Volver a la primaria"
+                        : "Usar segunda cuenta"}
                     </button>
                   )}
                 </div>
