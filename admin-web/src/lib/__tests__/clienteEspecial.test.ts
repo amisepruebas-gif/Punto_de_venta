@@ -160,6 +160,38 @@ describe("precio especial en el carrito", () => {
     expect(promo[0].especialAply).toBeUndefined();
   });
 
+  it("con escalones: el especial solo si sale más barato, y todas las piezas cuentan", () => {
+    const escalones = [{ minPz: 12, precio: 70 }];
+    const conEsc = (key: string, cantidad: number, extra: Partial<Linea> = {}) =>
+      linea(key, cantidad, {
+        precio: "100",
+        precioMenudeo: 120,
+        precioEspecial: 80,
+        mayoreoGrupo: "g",
+        mayoreoEscalones: escalones,
+        ...extra,
+      });
+    // 12 piezas: el escalón ($70) es más barato que el especial ($80).
+    const doce = aplicarPreciosCarrito([conEsc("a", 12)], { precioEspecial: true });
+    expect(doce[0].descuento).toBe("70");
+    expect(doce[0].especialAply).toBeUndefined();
+    // 11 piezas: no llega al escalón, el especial sí conviene.
+    const once = aplicarPreciosCarrito([conEsc("a", 11)], { precioEspecial: true });
+    expect(once[0].precio).toBe("80");
+    expect(once[0].especialAply).toBe("1");
+    // La línea con especial más barato sigue sumando piezas al escalón de la otra.
+    const mezcla = aplicarPreciosCarrito(
+      [conEsc("a", 6, { precioEspecial: 60 }), conEsc("b", 6, { precioEspecial: undefined })],
+      { precioEspecial: true },
+    );
+    expect(mezcla[0].precio).toBe("60");
+    expect(mezcla[1].descuento).toBe("70");
+    // Al quitar al cliente vuelve todo al escalón.
+    const sin = aplicarPreciosCarrito(mezcla);
+    expect(sin.map((l) => l.descuento)).toEqual(["70", "70"]);
+    expect(sin[0].precio).toBe("100");
+  });
+
   it("líneas que no cambian se devuelven con la misma instancia", () => {
     const una = aplicarPreciosCarrito([linea("a", 3)], { precioEspecial: true });
     expect(aplicarPreciosCarrito(una, { precioEspecial: true })[0]).toBe(una[0]);

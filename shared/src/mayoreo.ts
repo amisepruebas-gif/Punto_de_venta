@@ -449,8 +449,6 @@ function conEspecial<T extends LineaMayoreo>(l: T): T {
     return l;
   }
   const normal = sinMayoreo(sinMenudeo(sinEspecial(l)));
-  const cobrado = Number(normal.descuento) || Number(normal.precio) || 0;
-  if (!(Number(precio) < cobrado)) return normal;
   const { descuento, ...resto } = normal;
   return {
     ...resto,
@@ -484,18 +482,34 @@ export function aplicarPreciosCarrito<T extends LineaMayoreo>(
   opciones: { precioEspecial?: boolean } = {},
 ): T[] {
   const piezas = piezasDelTicket(items);
-  return aplicarEscalones(
-    items.map((l) => {
-      const minimo = piezasParaMayoreo(l);
-      if (piezas > 0 && piezas < minimo && aplicaMenudeo(l)) {
-        return conMenudeo(sinEspecial(l));
-      }
-      if (opciones.precioEspecial && piezas >= minimo && aplicaEspecial(l)) {
-        return conEspecial(sinMenudeo(l));
-      }
-      return sinEspecial(sinMenudeo(l));
-    }),
+  // Primero sin precio especial: menudeo o precio normal, y escalones. Así
+  // todas las líneas (también las que luego toman el especial) suman piezas
+  // a su grupo de escalones.
+  const normales = aplicarEscalones(
+    items.map((l) =>
+      piezas > 0 && piezas < piezasParaMayoreo(l) && aplicaMenudeo(l)
+        ? conMenudeo(sinEspecial(l))
+        : sinEspecial(sinMenudeo(l)),
+    ),
   );
+  if (!opciones.precioEspecial) return normales;
+  // Con cliente especial activo y desde las piezas del mayoreo, el especial
+  // solo donde sale más barato que lo que costaría sin él (escalón o promo
+  // incluidos): nunca paga más que un cliente normal.
+  return normales.map((l, i) => {
+    if (!(piezas >= piezasParaMayoreo(l)) || !aplicaEspecial(l)) return l;
+    const cobrado = Number(l.descuento) || Number(l.precio) || 0;
+    if (!(Number(l.precioEspecial) < cobrado)) return l;
+    const antes = items[i];
+    if (
+      antes.especialAply === "1" &&
+      antes.precio === String(l.precioEspecial) &&
+      antes.descuento === undefined
+    ) {
+      return antes;
+    }
+    return conEspecial(l);
+  });
 }
 
 /** Piezas del ticket desde las que una línea ya no se cobra a menudeo. */
