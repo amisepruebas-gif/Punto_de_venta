@@ -234,7 +234,7 @@ function Contenido({ onClose, cobros, loading }: Omit<Props, "open">) {
                         cotizacion.menudeo ? "text-aviso" : "text-cobro-texto"
                       }`}
                     >
-                      {cotizacion.menudeo ? "Menudeo" : cotizacion.especial ? "Especial" : "Mayoreo"}
+                      {cotizacion.menudeo ? "Menudeo" : cotizacion.especial ? "Precio especial" : "Mayoreo"}
                     </span>
                   </span>
                   <span className="text-xl font-bold">{pesos(cotizacion.total)}</span>

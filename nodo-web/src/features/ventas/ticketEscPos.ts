@@ -148,7 +148,7 @@ export function formatearTicketEscPos(
       // Cliente con precio especial (caja de mayoreo): el precio va en
       // `precio` (sin descuento).
       out.push(
-        `[L]<font size='small'>ESPECIAL $${precioFinal} c/u</font>` +
+        `[L]<font size='small'>PRECIO ESPECIAL $${precioFinal} c/u</font>` +
           `[R]<b>$${subtotal}</b>\n`,
       );
     } else if (a.mayoreoAply) {

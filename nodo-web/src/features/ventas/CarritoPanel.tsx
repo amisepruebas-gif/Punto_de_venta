@@ -403,7 +403,7 @@ function CarritoRow({ itemKey }: { itemKey: string }) {
           )}
           {it.especialAply && (
             <p className="text-[11px] font-bold uppercase text-cobro-texto" data-especial>
-              Especial
+              Precio especial
             </p>
           )}
           <p className="text-[17px] font-bold tabular-nums">

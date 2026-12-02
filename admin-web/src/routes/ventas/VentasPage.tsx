@@ -663,7 +663,7 @@ function ArticuloRow({
             <span className="ml-1 font-semibold text-amber-800">MENUDEO</span>
           )}
           {a.especialAply && (
-            <span className="ml-1 font-semibold text-emerald-700">ESPECIAL</span>
+            <span className="ml-1 font-semibold text-emerald-700">PRECIO ESPECIAL</span>
           )}
         </p>
         <p className="text-sm font-bold tabular-nums">${subtotal}</p>

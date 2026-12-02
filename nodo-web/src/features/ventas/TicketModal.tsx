@@ -178,7 +178,7 @@ export function TicketModal({ venta, onClose }: Props) {
                     )}
                     {a.especialAply && (
                       <span className="ml-1 font-semibold uppercase">
-                        · Especial
+                        · Precio especial
                       </span>
                     )}
                   </p>

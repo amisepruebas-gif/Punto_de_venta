@@ -260,7 +260,7 @@ export function ConfirmarVentaModal({ data, onCancel, onConfirm }: Props) {
                         )}
                         {a.especialAply && (
                           <span className="ml-1 font-bold uppercase text-emerald-600">
-                            · Especial
+                            · Precio especial
                           </span>
                         )}
                       </span>
