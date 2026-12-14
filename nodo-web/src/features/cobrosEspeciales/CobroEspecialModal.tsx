@@ -91,6 +91,8 @@ function Contenido({ onClose, cobros, loading }: Omit<Props, "open">) {
   // puede bajar el precio de las que ya llevaba, de menudeo a mayoreo.
   const cotizacion =
     elegido && cantidadOk ? cotizarCobroEspecial(elegido, quedan, { precioEspecial }) : null;
+  // La opción tiene precio especial y hay cliente especial en la venta.
+  const conEspecial = !!elegido && precioEspecial && especialDeCobro(elegido) !== undefined;
 
   function elegir(o: CobroEspecial) {
     setElegidoId(o.id);
@@ -122,7 +124,10 @@ function Contenido({ onClose, cobros, loading }: Omit<Props, "open">) {
           !!inputRef.current && document.activeElement === inputRef.current;
       }}
       onClick={() => {
-        if (!escribiendo.current) onClose();
+        // Si el campo sigue con el foco (algunos Android no lo sueltan), se
+        // le quita para que baje el teclado.
+        if (escribiendo.current) inputRef.current?.blur();
+        else onClose();
       }}
       role="dialog"
       aria-modal
@@ -268,12 +273,8 @@ function Contenido({ onClose, cobros, loading }: Omit<Props, "open">) {
               </div>
             </div>
 
-            <Niveles
-              opcion={elegido}
-              cotizacion={cotizacion}
-              conEspecial={precioEspecial && especialDeCobro(elegido) !== undefined}
-            />
-
+            {/* El total y el aviso, pegados al campo: con el teclado abierto
+                siguen a la vista. */}
             {cotizacion ? (
               <Resumen
                 opcion={elegido}
@@ -281,7 +282,7 @@ function Contenido({ onClose, cobros, loading }: Omit<Props, "open">) {
                 yaLleva={yaLleva}
                 n={n}
                 quedan={quedan}
-                conEspecial={precioEspecial && especialDeCobro(elegido) !== undefined}
+                conEspecial={conEspecial}
               />
             ) : (
               <p className="text-sm text-destructive" role="alert">
@@ -290,6 +291,8 @@ function Contenido({ onClose, cobros, loading }: Omit<Props, "open">) {
                   : "Escribe cuántas piezas (número entero, 1 o más)."}
               </p>
             )}
+
+            <Niveles opcion={elegido} cotizacion={cotizacion} conEspecial={conEspecial} />
           </div>
         )}
 
