@@ -48,14 +48,14 @@ type CarritoItem = VentaArticulo & {
   mayoreoEscalones?: EscalonMayoreo[];
   /** Descuento previo de la línea mientras el mayoreo está aplicado. */
   descuentoBase?: string;
-  /** Menudeo (artículos «Solo mayoreo»): precio por pieza cuando el ticket
-   *  lleva menos de `PIEZAS_MAYOREO` piezas. Lo aplica
+  /** Menudeo (artículos «Solo mayoreo»): precio por pieza cuando se llevan
+   *  menos de `PIEZAS_MAYOREO` piezas de su artículo. Lo aplica
    *  `aplicarPreciosCarrito` en `precio` + `menudeoAply`, guardando el
    *  precio y la promo normales en `menudeoBase`. Internos del POS salvo
    *  `menudeoAply`. */
   precioMenudeo?: number;
   menudeoBase?: { precio: string; descuento?: string };
-  /** Cobro especial: piezas del ticket desde las que deja el menudeo (las
+  /** Cobro especial: piezas de esa opción desde las que deja el menudeo (las
    *  que dice su opción). Interno del POS; la marca que viaja a la venta es
    *  `cobroEspecialId`. */
   menudeoMinPz?: number;
@@ -139,8 +139,8 @@ export const useCarrito = create<CarritoState>()(
     (set) => {
       // Todo cambio de líneas pasa por aquí y recalcula los precios del
       // carrito completo: una pieza más de un modelo puede subir de escalón
-      // a otra línea de la misma zona, y la 3ª pieza del ticket quita el
-      // menudeo de todas las líneas.
+      // a otra línea de la misma zona, y la 3ª pieza de un artículo le
+      // quita el menudeo a todas sus líneas (variaciones y tallas).
       const setItems = (fn: (st: CarritoState) => Partial<CarritoState>) =>
         set((st) => {
           const next = fn(st);
@@ -230,7 +230,7 @@ export const useCarrito = create<CarritoState>()(
       // menudeo válido). Lo aplica `aplicarPreciosCarrito` vía setItems.
       const precioMenudeo = resolverPrecioMenudeo(art);
       // Precio especial: lo aplica `aplicarPreciosCarrito` si hay cliente
-      // especial activo y el ticket junta las piezas del mayoreo.
+      // especial activo y el artículo junta las piezas del mayoreo.
       const precioEspecial = resolverPrecioEspecial(art);
       const nuevo: CarritoItem = {
         key,
@@ -280,7 +280,7 @@ export const useCarrito = create<CarritoState>()(
       const lleva = Number(st.items.find((i) => i.key === key)?.cantidad) || 0;
       // Línea con lo que ya llevaba más lo nuevo, y el nombre y los precios
       // vigentes de la opción. El menudeo o el mayoreo lo pone
-      // `aplicarPreciosCarrito` (vía setItems) según las piezas del ticket.
+      // `aplicarPreciosCarrito` (vía setItems) según las piezas de la línea.
       const nueva: CarritoItem = { key, ...lineaCobroEspecial(opcion, lleva + piezas) };
       return st.items.some((i) => i.key === key)
         ? { items: st.items.map((i) => (i.key === key ? nueva : i)) }

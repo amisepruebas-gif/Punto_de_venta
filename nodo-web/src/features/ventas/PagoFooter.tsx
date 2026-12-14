@@ -475,8 +475,9 @@ export function PagoFooter({ onCobrar, resetSignal }: Props) {
         "Hay artículos desmarcados: desliza la fila a la derecha para marcarlos o a la izquierda para quitarlos.",
     });
   }
-  // Líneas a precio menudeo. Casi siempre comparten el mínimo (3 piezas);
-  // un cobro especial puede traer otro, y entonces el aviso no dice número.
+  // Líneas a precio menudeo: cada artículo (o cobro especial) cuenta solo
+  // sus piezas. Casi siempre comparten el mínimo (3 piezas); un cobro
+  // especial puede traer otro, y entonces el aviso no dice número.
   const minimosMenudeo = new Set(
     itemsActivos.filter((it) => it.menudeoAply).map(piezasParaMayoreo),
   );
@@ -484,13 +485,13 @@ export function PagoFooter({ onCobrar, resetSignal }: Props) {
     const [min] = [...minimosMenudeo];
     avisos.push({
       tono: "aviso",
-      texto: `Menos de ${min} piezas: precio menudeo. Desde ${min} piezas se cobra a precio de mayoreo.`,
+      texto: `Hay líneas a precio menudeo: el mayoreo es desde ${min} piezas de cada artículo.`,
     });
   } else if (minimosMenudeo.size > 1) {
     avisos.push({
       tono: "aviso",
       texto:
-        "Hay líneas a precio menudeo: les faltan piezas en el ticket para el precio de mayoreo.",
+        "Hay líneas a precio menudeo: a cada una le faltan piezas de ese mismo artículo para el mayoreo.",
     });
   }
   if (error) avisos.push({ tono: "error", texto: error });

@@ -281,7 +281,7 @@ export function ClienteEspecialModal() {
       >
         <p className="text-sm">
           No está registrado. El primer mes tiene precio especial (desde{" "}
-          {PIEZAS_MAYOREO} piezas); para conservarlo debe comprar{" "}
+          {PIEZAS_MAYOREO} piezas de un mismo artículo); para conservarlo debe comprar{" "}
           {pesosClienteEspecial(MINIMO_MES_CLIENTE_ESPECIAL_CENTAVOS)} cada mes.
         </p>
         <Input

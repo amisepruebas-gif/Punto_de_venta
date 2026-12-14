@@ -167,12 +167,18 @@ export function articuloVisibleEnSucursal(
 // Precio menudeo (artículos «Solo mayoreo»)
 // ============================================================
 //
-// En la caja de mayoreo el precio normal es el de mayoreo. Si el ticket
-// lleva menos de `PIEZAS_MAYOREO` piezas (sumando TODOS los artículos), cada
-// artículo con precio menudeo se cobra a ese precio: sin escalones ni promo.
+// En la caja de mayoreo el precio normal es el de mayoreo. Cada artículo
+// cuenta SOLO sus piezas (todas sus variaciones y tallas juntas): con menos
+// de `PIEZAS_MAYOREO` piezas de ese artículo se cobra a su precio menudeo,
+// sin escalones ni promo. Las piezas de otros artículos no le bajan el
+// precio. Lo mismo cada cobro especial, con su propio mínimo.
 
-/** Piezas del ticket desde las que ya no se cobra menudeo. */
+/** Piezas de un mismo artículo desde las que ya no se cobra menudeo. */
 export const PIEZAS_MAYOREO = 3;
+
+/** Id de las líneas que no son un artículo del catálogo (no registradas,
+ *  regalo, cobros especiales): no mueven existencias. */
+export const ID_SIN_ARTICULO = "00000000";
 
 /**
  * Valida el precio menudeo que captura un editor. Devuelve el mensaje de
@@ -188,7 +194,7 @@ export function validarPrecioMenudeo(
   if (!soloMayoreo) return null;
   const raw = (precioMenudeo ?? "").trim();
   if (!raw) {
-    return `Falta el precio menudeo: se cobra cuando el ticket lleva menos de ${PIEZAS_MAYOREO} piezas`;
+    return `Falta el precio menudeo: se cobra cuando se llevan menos de ${PIEZAS_MAYOREO} piezas del artículo`;
   }
   const n = Number(raw);
   if (!Number.isFinite(n) || n <= 0) {
@@ -242,6 +248,12 @@ export function estadoPrecioMenudeo(
 
 /** Campos de una línea de carrito que intervienen en el mayoreo. */
 export type LineaMayoreo = {
+  /** Id del artículo (`ID_SIN_ARTICULO` si no es del catálogo). Las líneas
+   *  con el mismo id (variaciones y tallas de un artículo) juntan piezas
+   *  para dejar el menudeo. */
+  id?: string;
+  /** Cobro especial de la línea: junta solo sus propias piezas. */
+  cobroEspecialId?: string;
   cantidad: string;
   precio: string;
   /** Precio cobrado por pieza cuando difiere de `precio`. */
@@ -262,10 +274,11 @@ export type LineaMayoreo = {
    *  `aplicarPreciosCarrito`. */
   menudeoAply?: string;
   /** Mientras el menudeo está aplicado: el precio y la promo que la línea
-   *  tenía antes; se restauran al juntar `PIEZAS_MAYOREO` piezas. */
+   *  tenía antes; se restauran al juntar `PIEZAS_MAYOREO` piezas del
+   *  artículo. */
   menudeoBase?: { precio: string; descuento?: string };
-  /** Piezas del ticket desde las que la línea deja el menudeo. Solo lo traen
-   *  los cobros especiales (cada opción dice desde cuántas); sin él vale
+  /** Piezas desde las que la línea deja el menudeo. Solo lo traen los cobros
+   *  especiales (cada opción dice desde cuántas); sin él vale
    *  `PIEZAS_MAYOREO`. */
   menudeoMinPz?: number;
   /** Precio para clientes especiales del artículo o cobro especial al
@@ -364,16 +377,44 @@ export function aplicarEscalones<T extends LineaMayoreo>(items: T[]): T[] {
   });
 }
 
-/** Piezas del ticket que cuentan para el menudeo: todas las líneas activas
- *  (también las no registradas y la tarjeta de cashback), menos las
- *  desmarcadas y las tarjetas de regalo. */
-export function piezasDelTicket(items: readonly LineaMayoreo[]): number {
-  let n = 0;
+/** Con qué junta piezas una línea para dejar el menudeo: su cobro especial,
+ *  o su artículo (todas sus variaciones y tallas). `null`: no es de un
+ *  artículo (no registrada, regalo) y cuenta sola. */
+function grupoMenudeo(l: LineaMayoreo): string | null {
+  if (l.cobroEspecialId) return `especial:${l.cobroEspecialId}`;
+  if (l.id && l.id !== ID_SIN_ARTICULO) return `art:${l.id}`;
+  return null;
+}
+
+/** Piezas que aporta la línea: las desmarcadas y los regalos no cuentan. */
+function piezasQueCuentan(l: LineaMayoreo): number {
+  return l.desmarcado || l.giftCard ? 0 : Number(l.cantidad) || 0;
+}
+
+function piezasPorGrupo(items: readonly LineaMayoreo[]): Map<string, number> {
+  const m = new Map<string, number>();
   for (const l of items) {
-    if (l.desmarcado || l.giftCard) continue;
-    n += Number(l.cantidad) || 0;
+    const g = grupoMenudeo(l);
+    if (g !== null) m.set(g, (m.get(g) ?? 0) + piezasQueCuentan(l));
   }
-  return n;
+  return m;
+}
+
+function piezasEnGrupo(porGrupo: Map<string, number>, l: LineaMayoreo): number {
+  const g = grupoMenudeo(l);
+  return g === null ? piezasQueCuentan(l) : (porGrupo.get(g) ?? 0);
+}
+
+/**
+ * Piezas que cuentan para el menudeo de `linea`: las de su mismo artículo
+ * (todas sus variaciones y tallas) o de su mismo cobro especial en toda la
+ * venta, sin desmarcadas ni regalos. Las de otros artículos no cuentan.
+ */
+export function piezasDelArticulo(
+  items: readonly LineaMayoreo[],
+  linea: LineaMayoreo,
+): number {
+  return piezasEnGrupo(piezasPorGrupo(items), linea);
 }
 
 function aplicaMenudeo(l: LineaMayoreo): boolean {
@@ -464,40 +505,44 @@ function conEspecial<T extends LineaMayoreo>(l: T): T {
 /**
  * Precios del carrito completo: menudeo, precio especial y escalones. Se
  * llama después de CADA cambio de líneas, en lugar de `aplicarEscalones`.
- *   - Menos de `PIEZAS_MAYOREO` piezas en el ticket: las líneas con precio
- *     menudeo se cobran a ese precio (sin escalón ni promo).
+ * Cada artículo (o cobro especial) cuenta solo sus piezas
+ * (`piezasDelArticulo`):
+ *   - Menos de `PIEZAS_MAYOREO`: sus líneas con precio menudeo se cobran a
+ *     ese precio (sin escalón ni promo).
  *   - Desde `PIEZAS_MAYOREO`, con cliente especial activo (`precioEspecial`):
- *     las líneas con precio especial se cobran a ese precio.
+ *     sus líneas con precio especial se cobran a ese precio.
  *   - Si no: precio normal, promo y escalones como siempre.
  * Las líneas sin precio menudeo (artículos que no son «Solo mayoreo», no
  * registradas, regalo) se cobran como siempre. Las líneas que no cambian se
  * devuelven con la misma instancia.
  *
- * Un cobro especial trae su propio mínimo (`menudeoMinPz`): deja el menudeo
- * (y toma el precio especial) cuando el ticket junta esas piezas, no
+ * Un cobro especial trae su propio mínimo (`menudeoMinPz`) en lugar de
  * `PIEZAS_MAYOREO`.
  */
 export function aplicarPreciosCarrito<T extends LineaMayoreo>(
   items: T[],
   opciones: { precioEspecial?: boolean } = {},
 ): T[] {
-  const piezas = piezasDelTicket(items);
+  const porGrupo = piezasPorGrupo(items);
   // Primero sin precio especial: menudeo o precio normal, y escalones. Así
   // todas las líneas (también las que luego toman el especial) suman piezas
   // a su grupo de escalones.
   const normales = aplicarEscalones(
-    items.map((l) =>
-      piezas > 0 && piezas < piezasParaMayoreo(l) && aplicaMenudeo(l)
+    items.map((l) => {
+      const piezas = piezasEnGrupo(porGrupo, l);
+      return piezas > 0 && piezas < piezasParaMayoreo(l) && aplicaMenudeo(l)
         ? conMenudeo(sinEspecial(l))
-        : sinEspecial(sinMenudeo(l)),
-    ),
+        : sinEspecial(sinMenudeo(l));
+    }),
   );
   if (!opciones.precioEspecial) return normales;
   // Con cliente especial activo y desde las piezas del mayoreo, el especial
   // solo donde sale más barato que lo que costaría sin él (escalón o promo
   // incluidos): nunca paga más que un cliente normal.
   return normales.map((l, i) => {
-    if (!(piezas >= piezasParaMayoreo(l)) || !aplicaEspecial(l)) return l;
+    if (!(piezasEnGrupo(porGrupo, l) >= piezasParaMayoreo(l)) || !aplicaEspecial(l)) {
+      return l;
+    }
     const cobrado = Number(l.descuento) || Number(l.precio) || 0;
     if (!(Number(l.precioEspecial) < cobrado)) return l;
     const antes = items[i];
@@ -512,7 +557,8 @@ export function aplicarPreciosCarrito<T extends LineaMayoreo>(
   });
 }
 
-/** Piezas del ticket desde las que una línea ya no se cobra a menudeo. */
+/** Piezas de su artículo (o cobro especial) desde las que una línea ya no se
+ *  cobra a menudeo. */
 export function piezasParaMayoreo(l: Pick<LineaMayoreo, "menudeoMinPz">): number {
   const n = Number(l.menudeoMinPz);
   return Number.isInteger(n) && n >= 2 ? n : PIEZAS_MAYOREO;

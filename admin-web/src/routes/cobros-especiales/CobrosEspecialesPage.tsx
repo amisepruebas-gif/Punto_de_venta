@@ -270,8 +270,8 @@ function CobroEspecialFormModal({
             className="sm:max-w-[10rem]"
           />
           <p className="text-[11px] text-muted-foreground">
-            Se cuentan todas las piezas del ticket, igual que con los artículos
-            de mayoreo.
+            Solo cuentan las piezas de este cobro especial, igual que cada
+            artículo de mayoreo cuenta solo las suyas.
           </p>
         </div>
 
@@ -302,7 +302,7 @@ function CobroEspecialFormModal({
             {ejemplo.especial !== undefined && (
               <>
                 {" "}· cliente especial: $
-                {cotizarCobroEspecial(ejemplo, ejemplo.minPz, [], { precioEspecial: true }).total}
+                {cotizarCobroEspecial(ejemplo, ejemplo.minPz, { precioEspecial: true }).total}
               </>
             )}
           </p>

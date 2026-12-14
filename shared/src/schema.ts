@@ -424,13 +424,13 @@ export type Articulo = {
   zonaPrecioId?: string;
   /** Solo visible y vendible en sucursales con `modoMayoreo`. */
   soloMayoreo?: boolean;
-  /** Precio por pieza cuando el ticket lleva menos de `PIEZAS_MAYOREO`
-   *  piezas (sumando todos los artículos). Obligatorio con `soloMayoreo` y
+  /** Precio por pieza cuando se llevan menos de `PIEZAS_MAYOREO` piezas de
+   *  este artículo (sumando sus variaciones). Obligatorio con `soloMayoreo` y
    *  mayor que `precioVenta` (ver `validarPrecioMenudeo`). Es de cada
    *  artículo: la zona de precios no lo toca. */
   precioMenudeo?: string;
   /** Solo con `soloMayoreo`: precio para clientes especiales activos desde
-   *  `PIEZAS_MAYOREO` piezas, en lugar de `precioVenta`. Menor que
+   *  `PIEZAS_MAYOREO` piezas del artículo, en lugar de `precioVenta`. Menor que
    *  `precioVenta`. Con `heredaPrecio` es copia del de su subcategoría o
    *  categoría, igual que los otros dos. Sin él no hay precio especial. */
   precioEspecial?: string;
@@ -517,13 +517,13 @@ export type VentaArticulo = {
   /** Piezas mínimas del escalón aplicado (informativo para ticket y
    *  reportes). Solo presente junto con `mayoreoAply`. */
   escalonMinPz?: number;
-  /** "1" cuando la línea se cobró a precio menudeo (ticket con menos de
-   *  `PIEZAS_MAYOREO` piezas en una caja de mayoreo). El precio cobrado va
-   *  en `precio`. */
+  /** "1" cuando la línea se cobró a precio menudeo (menos de
+   *  `PIEZAS_MAYOREO` piezas de su artículo en una caja de mayoreo). El
+   *  precio cobrado va en `precio`. */
   menudeoAply?: string;
-  /** "1" cuando la línea se cobró al precio especial del cliente (ticket de
-   *  `PIEZAS_MAYOREO` piezas o más, con cliente especial activo). El precio
-   *  cobrado va en `precio`. */
+  /** "1" cuando la línea se cobró al precio especial del cliente
+   *  (`PIEZAS_MAYOREO` piezas o más de su artículo, con cliente especial
+   *  activo). El precio cobrado va en `precio`. */
   especialAply?: string;
   /** Id del cobro especial (`CobroEspecial.id`) cuando la línea salió de una
    *  opción rápida de la caja de mayoreo: no es un artículo (usa id
@@ -1110,7 +1110,8 @@ export type UbicacionInventario =
 export type PrecioMayoreoNivel = {
   /** Precio normal de la caja de mayoreo (va a `Articulo.precioVenta`). */
   precio: number;
-  /** Precio con menos de `PIEZAS_MAYOREO` piezas (va a `precioMenudeo`).
+  /** Precio con menos de `PIEZAS_MAYOREO` piezas del artículo (va a
+   *  `precioMenudeo`).
    *  Mayor que `precio`. */
   menudeo: number;
   /** Precio para clientes especiales activos (va a `precioEspecial`).
@@ -1139,11 +1140,12 @@ export type CobroEspecial = {
   id: string;
   /** Alias: lo que ve la caja y lo que sale en el ticket. */
   nombre: string;
-  /** Precio por pieza de mayoreo: desde `minPz` piezas en el ticket. */
+  /** Precio por pieza de mayoreo: desde `minPz` piezas de esta opción. */
   precio: number;
   /** Precio por pieza con menos de `minPz` piezas. Mayor que `precio`. */
   menudeo: number;
-  /** Piezas del ticket (sumando todo) desde las que se cobra `precio`. */
+  /** Piezas de esta opción (solo las suyas) desde las que se cobra
+   *  `precio`. */
   minPz: number;
   /** Precio por pieza para clientes especiales activos, desde `minPz`
    *  piezas. Opcional y menor que `precio`. */
@@ -1187,7 +1189,7 @@ export type ClienteEspecialVenta = {
   telefono: string;
   nombre: string;
   /** Si el cliente tenía precio especial al cobrar (aunque ninguna línea lo
-   *  usara, p. ej. con menos de `PIEZAS_MAYOREO` piezas). */
+   *  usara, p. ej. con menos de `PIEZAS_MAYOREO` piezas de cada artículo). */
   precioEspecial: boolean;
 };
 

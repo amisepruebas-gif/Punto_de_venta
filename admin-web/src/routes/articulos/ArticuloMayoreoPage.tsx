@@ -758,7 +758,8 @@ function FormularioMayoreo() {
                 onChange={(e) => set("menudeo", e.target.value)}
               />
               <p className="text-[11px] text-muted-foreground">
-                Se cobra cuando el ticket lleva menos de {PIEZAS_MAYOREO} piezas.
+                Se cobra cuando se llevan menos de {PIEZAS_MAYOREO} piezas de este
+                artículo (sumando sus variaciones).
               </p>
             </div>
             <div className="space-y-1.5 sm:col-span-2">
@@ -774,8 +775,8 @@ function FormularioMayoreo() {
                 placeholder="Sin precio especial"
               />
               <p className="text-[11px] text-muted-foreground">
-                Para clientes especiales activos, desde {PIEZAS_MAYOREO} piezas.
-                Menor que el de mayoreo.
+                Para clientes especiales activos, desde {PIEZAS_MAYOREO} piezas de
+                este artículo. Menor que el de mayoreo.
               </p>
             </div>
           </div>

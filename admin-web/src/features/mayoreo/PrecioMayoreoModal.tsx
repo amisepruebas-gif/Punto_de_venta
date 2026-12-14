@@ -135,7 +135,8 @@ export function PrecioMayoreoModal({
           </div>
         </div>
         <p className="text-[11px] text-muted-foreground">
-          El menudeo se cobra cuando el ticket lleva menos de {PIEZAS_MAYOREO} piezas.
+          El menudeo se cobra cuando se llevan menos de {PIEZAS_MAYOREO} piezas del mismo
+          artículo.
         </p>
         <div className="space-y-1.5">
           <Label htmlFor="pm-especial">Precio especial (opcional)</Label>
@@ -150,8 +151,8 @@ export function PrecioMayoreoModal({
             placeholder="Sin precio especial"
           />
           <p className="text-[11px] text-muted-foreground">
-            Para clientes especiales activos, desde {PIEZAS_MAYOREO} piezas en
-            lugar del de mayoreo. Menor que el de mayoreo.
+            Para clientes especiales activos, desde {PIEZAS_MAYOREO} piezas del mismo
+            artículo, en lugar del de mayoreo. Menor que el de mayoreo.
           </p>
         </div>
 

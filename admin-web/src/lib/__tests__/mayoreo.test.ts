@@ -5,7 +5,7 @@ import {
   articuloVisibleEnSucursal,
   estadoPrecioMenudeo,
   PIEZAS_MAYOREO,
-  piezasDelTicket,
+  piezasDelArticulo,
   resolverPrecioMenudeo,
   validarPrecioMenudeo,
   escalonAplicable,
@@ -283,7 +283,8 @@ describe("escalonesEditables / escalonesDeTexto", () => {
 
 // ---------- Precio menudeo (caja de mayoreo) ----------
 // Caso del dueño: llavero «Solo mayoreo» a $35 (mayoreo) y $45 menudeo. Con
-// 1 o 2 piezas en el ticket se cobra $45; desde 3 piezas, $35.
+// 1 o 2 piezas del llavero se cobra $45; desde 3 piezas del llavero, $35.
+// Cada artículo cuenta solo: las piezas de otros no le bajan el precio.
 
 describe("validarPrecioMenudeo", () => {
   it("sin «Solo mayoreo» no pide nada", () => {
@@ -343,20 +344,34 @@ describe("aplicarPreciosCarrito", () => {
 
   it("2 piezas de artículos distintos: menudeo en las dos", () => {
     const [a, b] = aplicarPreciosCarrito([
-      llavero(),
-      llavero({ mayoreoGrupo: "art:12300009", precio: "50", precioMenudeo: 60 }),
+      llavero({ id: "12300001" }),
+      llavero({ id: "12300009", mayoreoGrupo: "art:12300009", precio: "50", precioMenudeo: 60 }),
     ]);
     expect(cobrado(a)).toBe(45);
     expect(cobrado(b)).toBe(60);
   });
 
-  it("3 piezas sumando artículos distintos: precio normal", () => {
+  it("3 piezas de artículos distintos: cada uno sigue en menudeo", () => {
     const items = aplicarPreciosCarrito([
-      llavero({ cantidad: "2" }),
-      llavero({ mayoreoGrupo: "art:12300009", precio: "50", precioMenudeo: 60 }),
+      llavero({ id: "12300001", cantidad: "2" }),
+      llavero({ id: "12300009", mayoreoGrupo: "art:12300009", precio: "50", precioMenudeo: 60 }),
     ]);
-    expect(items.map(cobrado)).toEqual([35, 50]);
-    expect(items.every((l) => l.menudeoAply === undefined && l.menudeoBase === undefined)).toBe(true);
+    expect(items.map(cobrado)).toEqual([45, 60]);
+    expect(items.every((l) => l.menudeoAply === "1")).toBe(true);
+  });
+
+  it("3 piezas del mismo artículo en variaciones distintas: mayoreo en todas", () => {
+    const items = aplicarPreciosCarrito([
+      llavero({ id: "12300001", cantidad: "2" }),
+      llavero({ id: "12300001" }),
+      llavero({ id: "12300009", precio: "50", precioMenudeo: 60 }),
+    ]);
+    expect(items.map(cobrado)).toEqual([35, 35, 60]);
+    expect(items[0].menudeoBase).toBeUndefined();
+    expect(items[1].menudeoBase).toBeUndefined();
+    // Y al quitar una pieza del artículo, sus dos líneas regresan al menudeo.
+    const menos = aplicarPreciosCarrito([{ ...items[0], cantidad: "1" }, items[1], items[2]]);
+    expect(menos.map(cobrado)).toEqual([45, 45, 60]);
   });
 
   it("de 2 a 3 piezas y de regreso: menudeo → normal → menudeo", () => {
@@ -402,21 +417,29 @@ describe("aplicarPreciosCarrito", () => {
     expect(en5).toEqual(llavero({ cantidad: "5", descuento: "33", mayoreoEscalones: escalon10 }));
   });
 
-  it("no cuentan las desmarcadas ni las tarjetas de regalo; sí las no registradas", () => {
-    const regalo: LineaMayoreo = { cantidad: "1", precio: "200", giftCard: true };
-    const desmarcada = llavero({ cantidad: "5", desmarcado: true });
-    const noReg: LineaMayoreo = { cantidad: "1", precio: "20", no_registrado: true };
-    expect(piezasDelTicket([llavero(), regalo, desmarcada])).toBe(1);
-    expect(piezasDelTicket([llavero(), noReg])).toBe(2);
+  it("no cuentan las desmarcadas, los regalos ni las no registradas", () => {
+    const uno = llavero({ id: "12300001" });
+    const regalo: LineaMayoreo = { id: "00000000", cantidad: "1", precio: "200", giftCard: true };
+    const desmarcada = llavero({ id: "12300001", cantidad: "5", desmarcado: true });
+    const noReg: LineaMayoreo = { id: "00000000", cantidad: "1", precio: "20", no_registrado: true };
+    expect(piezasDelArticulo([uno, regalo, desmarcada], uno)).toBe(1);
+    expect(piezasDelArticulo([uno, noReg], uno)).toBe(1);
+    expect(piezasDelArticulo([uno, noReg], noReg)).toBe(1);
 
-    const [a, , c] = aplicarPreciosCarrito([llavero(), regalo, desmarcada]);
+    const [a, , c] = aplicarPreciosCarrito([uno, regalo, desmarcada]);
     expect(cobrado(a)).toBe(45);
     // La desmarcada no se cobra y queda sin menudeo.
     expect(c.menudeoAply).toBeUndefined();
 
-    const [x, nr] = aplicarPreciosCarrito([llavero({ cantidad: "2" }), noReg]);
-    expect(cobrado(x)).toBe(35);
+    const [x, nr] = aplicarPreciosCarrito([llavero({ id: "12300001", cantidad: "2" }), noReg]);
+    expect(cobrado(x)).toBe(45);
     expect(nr).toBe(noReg);
+  });
+
+  it("líneas sin id cuentan solas", () => {
+    expect(piezasDelArticulo([llavero({ cantidad: "2" }), llavero()], llavero())).toBe(1);
+    const items = aplicarPreciosCarrito([llavero({ cantidad: "2" }), llavero()]);
+    expect(items.map(cobrado)).toEqual([45, 45]);
   });
 
   it("líneas sin precio menudeo (artículos normales o viejos) se cobran normal", () => {

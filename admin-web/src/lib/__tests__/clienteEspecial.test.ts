@@ -126,9 +126,15 @@ const linea = (key: string, cantidad: number, extra: Partial<Linea> = {}): Linea
 });
 
 describe("precio especial en el carrito", () => {
-  it("con cliente activo y 3+ piezas, cobra el especial; con menos, menudeo", () => {
-    const tres = aplicarPreciosCarrito([linea("a", 2), linea("b", 1)], { precioEspecial: true });
+  it("con cliente activo y 3+ piezas del mismo artículo, cobra el especial; con menos, menudeo", () => {
+    const tres = aplicarPreciosCarrito([linea("a", 2, { id: "A" }), linea("b", 1, { id: "A" })], { precioEspecial: true });
     expect(tres.map((l) => [l.precio, l.especialAply])).toEqual([["25", "1"], ["25", "1"]]);
+    // 3 piezas de artículos distintos: cada uno sigue en menudeo.
+    const distintos = aplicarPreciosCarrito([linea("a", 2, { id: "A" }), linea("b", 1, { id: "B" })], { precioEspecial: true });
+    expect(distintos.map((l) => [l.precio, l.menudeoAply, l.especialAply])).toEqual([
+      ["40", "1", undefined],
+      ["40", "1", undefined],
+    ]);
     const dos = aplicarPreciosCarrito([linea("a", 2)], { precioEspecial: true });
     expect(dos[0].precio).toBe("40");
     expect(dos[0].menudeoAply).toBe("1");
@@ -208,8 +214,8 @@ describe("precio especial en cobros especiales y en la escalera", () => {
     expect(validarCobroEspecial({ ...base, especial: "24" })).toMatch(/menor que el de mayoreo/);
     expect(especialDeCobro({ precio: 24, especial: 30 })).toBeUndefined();
     expect(lineaCobroEspecial(opcion, 2).precioEspecial).toBe(20);
-    expect(cotizarCobroEspecial(opcion, 3, [], { precioEspecial: true })).toMatchObject({ precio: 20, especial: true, total: 60 });
-    expect(cotizarCobroEspecial(opcion, 2, [], { precioEspecial: true })).toMatchObject({ precio: 30, menudeo: true, especial: false });
+    expect(cotizarCobroEspecial(opcion, 3, { precioEspecial: true })).toMatchObject({ precio: 20, especial: true, total: 60, ahorro: 30 });
+    expect(cotizarCobroEspecial(opcion, 2, { precioEspecial: true })).toMatchObject({ precio: 30, menudeo: true, especial: false });
     expect(cotizarCobroEspecial(opcion, 3)).toMatchObject({ precio: 24, especial: false });
   });
 

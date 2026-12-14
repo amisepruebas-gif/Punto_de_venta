@@ -138,8 +138,8 @@ export function formatearTicketEscPos(
       out.push(`[L]<font size='small'>Talla: ${s(a.talla)}</font>\n`);
     }
     if (a.menudeoAply) {
-      // Menos de 3 piezas en la caja de mayoreo: el precio menudeo va en
-      // `precio` (sin descuento).
+      // Menos de 3 piezas de su artículo en la caja de mayoreo: el precio
+      // menudeo va en `precio` (sin descuento).
       out.push(
         `[L]<font size='small'>MENUDEO $${precioFinal} c/u</font>` +
           `[R]<b>$${subtotal}</b>\n`,

@@ -9,7 +9,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { piezasParaMayoreo } from "@shared";
+import { piezasDelArticulo, piezasParaMayoreo } from "@shared";
 import { useCarrito, subtotalItem } from "./carritoStore";
 
 /**
@@ -85,6 +85,12 @@ function CarritoRow({ itemKey }: { itemKey: string }) {
   const quitar = useCarrito((s) => s.quitar);
   const toggleAply3x2 = useCarrito((s) => s.toggleAply3x2);
   const toggleDesmarcado = useCarrito((s) => s.toggleDesmarcado);
+  // Piezas de su artículo (o cobro especial) en toda la venta: con ellas se
+  // decide el menudeo y cuántas le faltan para el mayoreo.
+  const piezasArticulo = useCarrito((s) => {
+    const l = s.items.find((i) => i.key === itemKey);
+    return l ? piezasDelArticulo(s.items, l) : 0;
+  });
 
   const [estado, setEstado] = useState<EstadoSwipe>("closed");
   // dragX === null cuando NO se está arrastrando.
@@ -103,6 +109,12 @@ function CarritoRow({ itemKey }: { itemKey: string }) {
   const tieneDescuento = !!it.descuento;
   const precioBase = Number(it.precio) || 0;
   const precioFinal = Number(it.descuento) || precioBase;
+  // Mayoreo por artículo: en menudeo dice cuántas piezas le faltan; ya en
+  // mayoreo (o precio especial) tacha el precio menudeo que dejó de cobrar.
+  const enMenudeo = !!it.menudeoAply && !desmarcado;
+  const faltanMayoreo = Math.max(1, piezasParaMayoreo(it) - piezasArticulo);
+  const menudeoTachado =
+    !!it.precioMenudeo && !it.menudeoAply && !desmarcado && it.precioMenudeo > precioFinal;
 
   // Posición visual = drag activo (si hay) o reposo según estado.
   const restingX =
@@ -318,6 +330,11 @@ function CarritoRow({ itemKey }: { itemKey: string }) {
               )}
             </p>
           )}
+          {enMenudeo && (
+            <p className="text-[12px] font-semibold text-aviso" data-faltan>
+              Faltan {faltanMayoreo} {faltanMayoreo === 1 ? "pieza" : "piezas"} para mayoreo
+            </p>
+          )}
           {it.flag3x2 && (
             <button
               type="button"
@@ -378,7 +395,11 @@ function CarritoRow({ itemKey }: { itemKey: string }) {
         {/* Derecha: precio unitario + subtotal */}
         <div className="min-w-[4.75rem] shrink-0 text-right leading-tight">
           <p className="text-xs text-muted-foreground">
-            {tieneDescuento ? (
+            {menudeoTachado ? (
+              <>
+                <span className="line-through">${it.precioMenudeo}</span> ${precioFinal}
+              </>
+            ) : tieneDescuento ? (
               <>
                 <span className="line-through">${precioBase}</span> $
                 {precioFinal}
@@ -388,15 +409,22 @@ function CarritoRow({ itemKey }: { itemKey: string }) {
             )}
             <span className="opacity-70"> c/u</span>
           </p>
-          {it.mayoreoAply && (
+          {it.mayoreoAply ? (
             <p className="text-[11px] font-bold uppercase text-cobro-texto">
               Mayoreo {it.escalonMinPz ? `${it.escalonMinPz}+ pz` : ""}
             </p>
+          ) : (
+            menudeoTachado &&
+            !it.especialAply && (
+              <p className="text-[11px] font-bold uppercase text-cobro-texto" data-mayoreo>
+                Mayoreo
+              </p>
+            )
           )}
           {it.menudeoAply && (
             <p
               className="text-[11px] font-bold uppercase text-aviso"
-              title={`Menos de ${piezasParaMayoreo(it)} piezas en el ticket`}
+              title={`Menos de ${piezasParaMayoreo(it)} piezas de este artículo`}
             >
               Menudeo
             </p>

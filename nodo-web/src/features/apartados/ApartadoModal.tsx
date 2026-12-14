@@ -27,7 +27,7 @@ export function ApartadoModal({ open, onClose, onSuccess }: Props) {
 
   const señaNum = Number(seña) || 0;
   // Igual que COBRAR: con líneas desmarcadas no se aparta (no está claro si
-  // van, y cambian las piezas del ticket y con ellas el precio menudeo).
+  // van, y cambian las piezas de su artículo y con ellas el precio menudeo).
   const hayDesmarcados = items.some((i) => i.desmarcado);
   const puedeCrear =
     !submitting &&

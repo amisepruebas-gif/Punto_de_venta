@@ -412,7 +412,8 @@ export function RegistrarProduccionPage() {
                   <Link to="/categorias" className="underline">
                     Categorías
                   </Link>
-                  . El menudeo se cobra con menos de {PIEZAS_MAYOREO} piezas.
+                  . El menudeo se cobra con menos de {PIEZAS_MAYOREO} piezas del mismo
+                  artículo.
                 </p>
               </div>
             ) : categoria.categoriaId && !cargandoPrecios && negocioId ? (

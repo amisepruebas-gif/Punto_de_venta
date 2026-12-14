@@ -7,20 +7,17 @@
 // sale el total. No está ligado a ningún artículo: la línea usa el id
 // "00000000" (no mueve existencias) y el responsable es quien está en turno.
 //
-// El precio se decide igual que con los artículos «Solo mayoreo»: con menos
-// de `minPz` piezas en el ticket (sumando TODO lo que lleva) se cobra el
-// menudeo; desde `minPz`, el de mayoreo. Lo aplica `aplicarPreciosCarrito`
-// con los campos `precioMenudeo` y `menudeoMinPz` de la línea.
+// El precio se decide igual que con los artículos «Solo mayoreo»: cada
+// opción cuenta SOLO sus piezas. Con menos de `minPz` se cobra el menudeo;
+// desde `minPz`, el de mayoreo. Las piezas de otras líneas no cuentan. Lo
+// aplica `aplicarPreciosCarrito` con los campos `cobroEspecialId`,
+// `precioMenudeo` y `menudeoMinPz` de la línea.
 //
 // Sin dependencias de Firestore ni de React: lo usan admin-web (captura) y
 // nodo-web (caja).
 
-import { PIEZAS_MAYOREO, piezasDelTicket, type LineaMayoreo } from "./mayoreo";
+import { ID_SIN_ARTICULO, PIEZAS_MAYOREO } from "./mayoreo";
 import type { CobroEspecial, CobrosEspeciales } from "./schema";
-
-/** Id de las líneas que no son un artículo del catálogo: no mueven
- *  existencias (mismo que los «no registrados»). */
-const ID_SIN_ARTICULO = "00000000";
 
 export const MAX_NOMBRE_COBRO_ESPECIAL = 40;
 /** Tope de opciones: la caja las muestra todas en una lista para tocar. */
@@ -187,7 +184,7 @@ export function llaveCobroEspecial(id: string): string {
 }
 
 /** Campos de la línea de carrito de un cobro especial. `precio` es el de
- *  mayoreo; el menudeo lo pone `aplicarPreciosCarrito` mientras el ticket no
+ *  mayoreo; el menudeo lo pone `aplicarPreciosCarrito` mientras la línea no
  *  junte `menudeoMinPz` piezas. */
 export type LineaCobroEspecial = {
   id: string;
@@ -220,21 +217,34 @@ export function lineaCobroEspecial(
 }
 
 /**
- * Lo que costarían `cantidad` piezas de la opción en un ticket que ya lleva
- * `otras` líneas (sin contar la de esta misma opción): el precio por pieza,
- * si es menudeo o precio especial, y el total. Misma regla que
+ * Lo que costaría la línea de la opción con `cantidad` piezas (todas las de
+ * esa opción en la venta; las de otras líneas no cuentan): el precio por
+ * pieza, si es menudeo o precio especial, el total, cuánto se ahorra contra
+ * el menudeo y cuántas piezas le faltan para el mayoreo. Misma regla que
  * `aplicarPreciosCarrito` (`precioEspecial`: hay cliente especial activo).
  */
 export function cotizarCobroEspecial(
   o: Pick<CobroEspecial, "precio" | "menudeo" | "minPz" | "especial">,
   cantidad: number,
-  otras: readonly LineaMayoreo[] = [],
   opciones: { precioEspecial?: boolean } = {},
-): { precio: number; menudeo: boolean; especial: boolean; total: number; piezasTicket: number } {
-  const piezasTicket = piezasDelTicket(otras) + cantidad;
-  const menudeo = piezasTicket < o.minPz;
+): {
+  precio: number;
+  menudeo: boolean;
+  especial: boolean;
+  total: number;
+  ahorro: number;
+  faltan: number;
+} {
+  const menudeo = cantidad < o.minPz;
   const precioEspecial = especialDeCobro(o);
   const especial = !menudeo && !!opciones.precioEspecial && precioEspecial !== undefined;
   const precio = menudeo ? o.menudeo : especial ? precioEspecial! : o.precio;
-  return { precio, menudeo, especial, total: precio * cantidad, piezasTicket };
+  return {
+    precio,
+    menudeo,
+    especial,
+    total: precio * cantidad,
+    ahorro: (o.menudeo - precio) * cantidad,
+    faltan: Math.max(0, o.minPz - cantidad),
+  };
 }

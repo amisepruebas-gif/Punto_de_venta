@@ -154,11 +154,17 @@ describe("la línea del carrito", () => {
     expect(otraVez2).toEqual(en2);
   });
 
-  it("las piezas se cuentan en todo el ticket, como con los artículos", () => {
-    const articulo: LineaMayoreo = { cantidad: "2", precio: "35", precioMenudeo: 45 };
-    const [esp, art] = aplicarPreciosCarrito([lineaCobroEspecial(LLAVERO, 1), articulo]);
-    expect(cobrado(esp)).toBe(24);
-    expect(cobrado(art)).toBe(35);
+  it("cada opción cuenta solo sus piezas: las de otras líneas no le bajan el precio", () => {
+    const articulo: LineaMayoreo = { id: "12300001", cantidad: "2", precio: "35", precioMenudeo: 45 };
+    const pulsera: CobroEspecial = { ...LLAVERO, id: "ce9", nombre: "Pulsera" };
+    const [esp, art, otra] = aplicarPreciosCarrito([
+      lineaCobroEspecial(LLAVERO, 2),
+      articulo,
+      lineaCobroEspecial(pulsera, 2),
+    ]);
+    expect(cobrado(esp)).toBe(30);
+    expect(cobrado(art)).toBe(45);
+    expect(cobrado(otra)).toBe(30);
   });
 
   it("cada opción usa su propio mínimo", () => {
@@ -167,17 +173,17 @@ describe("la línea del carrito", () => {
     expect(piezasParaMayoreo({})).toBe(3);
     expect(piezasParaMayoreo({ menudeoMinPz: 1 })).toBe(3);
 
-    // 5 piezas en el ticket: el artículo y el llavero ya son mayoreo; la
-    // opción de docena sigue en menudeo.
-    const articulo: LineaMayoreo = { cantidad: "1", precio: "35", precioMenudeo: 45 };
+    // Con 3 llaveros solo el llavero baja a mayoreo; la docena (3 de 12) y
+    // el artículo (1 de 3) siguen en menudeo.
+    const articulo: LineaMayoreo = { id: "12300001", cantidad: "1", precio: "35", precioMenudeo: 45 };
     const [a, b, c] = aplicarPreciosCarrito([
       lineaCobroEspecial(docena, 3),
-      lineaCobroEspecial(LLAVERO, 1),
+      lineaCobroEspecial(LLAVERO, 3),
       articulo,
     ]);
     expect(cobrado(a)).toBe(10);
     expect(cobrado(b)).toBe(24);
-    expect(cobrado(c)).toBe(35);
+    expect(cobrado(c)).toBe(45);
 
     const [en12] = aplicarPreciosCarrito([lineaCobroEspecial(docena, 12)]);
     expect(subtotalLinea(en12)).toBe(84);
@@ -194,20 +200,11 @@ describe("la línea del carrito", () => {
 });
 
 describe("cotizarCobroEspecial (lo que enseña la caja antes de agregar)", () => {
-  it("solo en el ticket", () => {
-    expect(cotizarCobroEspecial(LLAVERO, 2)).toEqual({ precio: 30, menudeo: true, especial: false, total: 60, piezasTicket: 2 });
-    expect(cotizarCobroEspecial(LLAVERO, 3)).toEqual({ precio: 24, menudeo: false, especial: false, total: 72, piezasTicket: 3 });
-    expect(cotizarCobroEspecial(LLAVERO, 5).total).toBe(120);
-  });
-
-  it("cuenta lo que ya lleva el ticket, sin desmarcadas ni regalos", () => {
-    const otras: LineaMayoreo[] = [
-      { cantidad: "2", precio: "35" },
-      { cantidad: "9", precio: "35", desmarcado: true },
-      { cantidad: "1", precio: "200", giftCard: true },
-    ];
-    expect(cotizarCobroEspecial(LLAVERO, 1, otras)).toEqual({ precio: 24, menudeo: false, especial: false, total: 24, piezasTicket: 3 });
-    expect(cotizarCobroEspecial(LLAVERO, 1, otras.slice(1)).menudeo).toBe(true);
+  it("solo cuentan las piezas de la opción: cuánto cuesta, cuánto ahorra y cuántas faltan", () => {
+    expect(cotizarCobroEspecial(LLAVERO, 1)).toEqual({ precio: 30, menudeo: true, especial: false, total: 30, ahorro: 0, faltan: 2 });
+    expect(cotizarCobroEspecial(LLAVERO, 2)).toEqual({ precio: 30, menudeo: true, especial: false, total: 60, ahorro: 0, faltan: 1 });
+    expect(cotizarCobroEspecial(LLAVERO, 3)).toEqual({ precio: 24, menudeo: false, especial: false, total: 72, ahorro: 18, faltan: 0 });
+    expect(cotizarCobroEspecial(LLAVERO, 5)).toMatchObject({ total: 120, ahorro: 30, faltan: 0 });
   });
 
   it("coincide con lo que cobra el carrito", () => {

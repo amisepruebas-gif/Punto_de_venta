@@ -90,7 +90,7 @@ export function ClientesEspecialesPage() {
           <h1 className="text-2xl font-bold tracking-tight">Clientes especiales</h1>
           <p className="text-sm text-muted-foreground">
             Se registran en la caja de mayoreo. Tienen precio especial (desde{" "}
-            {PIEZAS_MAYOREO} piezas) el primer mes; después, si el mes anterior
+            {PIEZAS_MAYOREO} piezas de un mismo artículo) el primer mes; después, si el mes anterior
             compraron {pesosClienteEspecial(MINIMO_MES_CLIENTE_ESPECIAL_CENTAVOS)} o
             más. Sus meses se cuentan desde el día en que se registraron.
           </p>
