@@ -36,8 +36,9 @@ const piezasTxt = (n: number) => `${n} ${n === 1 ? "pieza" : "piezas"}`;
  * entra al carrito con su total. No es un artículo: no mueve existencias, y
  * el responsable es quien está en turno.
  *
- * Cada opción es UNA línea del carrito: si ya está, aquí se le cambia la
- * cantidad (no se duplica).
+ * Cada opción es UNA línea del carrito: si ya está, lo que se pone aquí se
+ * SUMA a lo que lleva (no se duplica la línea). Para bajar o quitar, en el
+ * carrito con − o deslizando.
  */
 export function CobroEspecialModal({ open, ...resto }: Props) {
   // El contenido se monta al abrir: cada vez empieza limpio, sin la opción
@@ -48,12 +49,13 @@ export function CobroEspecialModal({ open, ...resto }: Props) {
 function Contenido({ onClose, cobros, loading }: Omit<Props, "open">) {
   const items = useCarrito((s) => s.items);
   const enTurno = useCarrito((s) => s.enTurno);
-  const ponerCobroEspecial = useCarrito((s) => s.ponerCobroEspecial);
+  const sumarCobroEspecial = useCarrito((s) => s.sumarCobroEspecial);
   // Con cliente especial activo, desde las piezas del mayoreo se cotiza su
   // precio especial (igual que lo cobra el carrito).
   const precioEspecial = useCarrito((s) => s.precioEspecialActivo);
   const [elegidoId, setElegidoId] = useState<string | null>(null);
-  // `null` = todavía no la toca: se propone la que ya lleva o el mínimo.
+  // Piezas que se SUMAN a la línea. `null` = todavía no la toca: se propone
+  // el mínimo del mayoreo si es nueva, o 1 si ya está en el carrito.
   const [cantidad, setCantidad] = useState<string | null>(null);
 
   const piezasEnCarrito = (id: string) =>
@@ -69,17 +71,20 @@ function Contenido({ onClose, cobros, loading }: Omit<Props, "open">) {
         ? cobros[0]!
         : null;
   const yaLleva = elegido ? piezasEnCarrito(elegido.id) : 0;
-  const texto = cantidad ?? (elegido ? String(yaLleva || elegido.minPz) : "");
+  const texto = cantidad ?? (elegido ? String(yaLleva > 0 ? 1 : elegido.minPz) : "");
   const n = texto.trim() === "" ? NaN : Number(texto);
-  const cantidadOk =
-    Number.isInteger(n) && n <= MAX_PIEZAS && (n >= 1 || (n === 0 && yaLleva > 0));
-  const quitar = cantidadOk && n === 0;
+  // Piezas con las que queda la línea.
+  const quedan = yaLleva + n;
+  const enteroOk = Number.isInteger(n) && n >= 1;
+  const cantidadOk = enteroOk && quedan <= MAX_PIEZAS;
 
+  // Se cotiza la línea completa: sumar piezas puede bajar el precio de las
+  // que ya llevaba (de menudeo a mayoreo).
   const cotizacion =
-    elegido && cantidadOk && n > 0
+    elegido && cantidadOk
       ? cotizarCobroEspecial(
           elegido,
-          n,
+          quedan,
           items.filter((i) => i.key !== llaveCobroEspecial(elegido.id)),
           { precioEspecial },
         )
@@ -92,14 +97,13 @@ function Contenido({ onClose, cobros, loading }: Omit<Props, "open">) {
 
   function sumar(delta: number) {
     const base = Number.isInteger(n) ? n : 0;
-    const minimo = yaLleva > 0 ? 0 : 1;
-    setCantidad(String(Math.min(MAX_PIEZAS, Math.max(minimo, base + delta))));
+    setCantidad(String(Math.min(MAX_PIEZAS - yaLleva, Math.max(1, base + delta))));
   }
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
     if (!elegido || !cantidadOk) return;
-    ponerCobroEspecial(elegido, n);
+    sumarCobroEspecial(elegido, n);
     onClose();
   }
 
@@ -184,7 +188,9 @@ function Contenido({ onClose, cobros, loading }: Omit<Props, "open">) {
         {elegido && (
           <div className="space-y-2">
             <label htmlFor="ce-cantidad" className="text-sm font-medium">
-              Piezas de «{elegido.nombre}»
+              {yaLleva > 0
+                ? `Piezas que se suman a «${elegido.nombre}» (ya lleva ${yaLleva})`
+                : `Piezas de «${elegido.nombre}»`}
             </label>
             <div className="flex items-center gap-2">
               <Button
@@ -201,7 +207,7 @@ function Contenido({ onClose, cobros, loading }: Omit<Props, "open">) {
                 id="ce-cantidad"
                 type="number"
                 inputMode="numeric"
-                min={0}
+                min={1}
                 step={1}
                 value={texto}
                 onChange={(e) => setCantidad(e.target.value)}
@@ -228,7 +234,8 @@ function Contenido({ onClose, cobros, loading }: Omit<Props, "open">) {
               >
                 <p className="flex items-baseline justify-between gap-2 tabular-nums">
                   <span className="text-sm">
-                    {n} × {pesos(cotizacion.precio)}{" "}
+                    {yaLleva > 0 ? `${yaLleva} + ${n} = ${quedan}` : n} ×{" "}
+                    {pesos(cotizacion.precio)}{" "}
                     <span
                       className={`text-[11px] font-bold uppercase ${
                         cotizacion.menudeo ? "text-aviso" : "text-cobro-texto"
@@ -246,13 +253,11 @@ function Contenido({ onClose, cobros, loading }: Omit<Props, "open">) {
                   </p>
                 )}
               </div>
-            ) : quitar ? (
-              <p className="rounded-lg bg-muted px-3 py-2 text-sm">
-                Se quita del carrito.
-              </p>
             ) : (
               <p className="text-sm text-destructive" role="alert">
-                Escribe cuántas piezas (número entero).
+                {enteroOk
+                  ? `Máximo ${MAX_PIEZAS} piezas en la línea.`
+                  : "Escribe cuántas piezas (número entero, 1 o más)."}
               </p>
             )}
           </div>
@@ -265,13 +270,9 @@ function Contenido({ onClose, cobros, loading }: Omit<Props, "open">) {
           <Button type="submit" className="h-12 flex-[2]" disabled={!elegido || !cantidadOk}>
             {!elegido
               ? "Elige una opción"
-              : quitar
-                ? "Quitar del carrito"
-                : cotizacion
-                  ? `${yaLleva > 0 ? "Cambiar" : "Agregar"} · ${pesos(cotizacion.total)}`
-                  : yaLleva > 0
-                    ? "Cambiar"
-                    : "Agregar"}
+              : cotizacion
+                ? `Agregar · ${pesos(cotizacion.total)}`
+                : "Agregar"}
           </Button>
         </div>
       </form>

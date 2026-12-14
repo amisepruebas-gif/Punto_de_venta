@@ -102,10 +102,10 @@ type CarritoState = {
   setVendedor: (nombre: string, idUsuario?: string) => void;
   agregar: (articulo: Articulo, opts?: AgregarOpts) => void;
   agregarManual: (input: { nombre: string; precio: string; cantidad?: number }) => void;
-  /** Cobro especial de mayoreo: deja la línea de esa opción con `cantidad`
-   *  piezas (la crea, la cambia o, con 0, la quita). Una sola línea por
-   *  opción; no es un artículo ni mueve existencias. */
-  ponerCobroEspecial: (opcion: CobroEspecial, cantidad: number) => void;
+  /** Cobro especial de mayoreo: SUMA `piezas` a la línea de esa opción (la
+   *  crea si no está). Una sola línea por opción; no es un artículo ni mueve
+   *  existencias. Para bajar o quitar: `decrementar` / `quitar`. */
+  sumarCobroEspecial: (opcion: CobroEspecial, piezas: number) => void;
   /** Feature 5 · Fase 2 — agrega la línea de VENTA de una tarjeta de regalo (la
    *  denominación como crédito). Una sola por venta (reemplaza la previa). */
   agregarGiftCard: (input: { nombre: string; monto: string }) => void;
@@ -273,16 +273,15 @@ export const useCarrito = create<CarritoState>()(
       return { items: [...st.items, nuevo] };
     }),
 
-  ponerCobroEspecial: (opcion, cantidad) =>
+  sumarCobroEspecial: (opcion, piezas) =>
     setItems((st) => {
+      if (!Number.isInteger(piezas) || piezas <= 0) return {};
       const key = llaveCobroEspecial(opcion.id);
-      if (!Number.isInteger(cantidad) || cantidad <= 0) {
-        return { items: st.items.filter((i) => i.key !== key) };
-      }
-      // Línea nueva con el nombre y los precios vigentes de la opción. El
-      // menudeo o el mayoreo lo pone `aplicarPreciosCarrito` (vía setItems)
-      // según las piezas del ticket.
-      const nueva: CarritoItem = { key, ...lineaCobroEspecial(opcion, cantidad) };
+      const lleva = Number(st.items.find((i) => i.key === key)?.cantidad) || 0;
+      // Línea con lo que ya llevaba más lo nuevo, y el nombre y los precios
+      // vigentes de la opción. El menudeo o el mayoreo lo pone
+      // `aplicarPreciosCarrito` (vía setItems) según las piezas del ticket.
+      const nueva: CarritoItem = { key, ...lineaCobroEspecial(opcion, lleva + piezas) };
       return st.items.some((i) => i.key === key)
         ? { items: st.items.map((i) => (i.key === key ? nueva : i)) }
         : { items: [...st.items, nueva] };
