@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useNodoSession } from "@/hooks/useNodoSession";
-import { pagadaASecundaria, ymdMX } from "@shared";
+import { pagadaASecundaria, textoPagoDividido, ymdMX } from "@shared";
 import type { MovimientoPago, Venta, VentaArticulo } from "@shared";
 import { useVentasDia } from "./useVentasDia";
 import { CalendarioMesModal } from "./CalendarioMesModal";
@@ -54,6 +54,7 @@ function metodoIcon(m: MovimientoPago) {
 function metodoColor(m: MovimientoPago): string {
   if (m === "pagoTarjeta") return "text-orange-700 bg-orange-50 border-orange-200";
   if (m === "pagoTransferencia") return "text-blue-700 bg-blue-50 border-blue-200";
+  if (m === "pagoDividido") return "text-violet-700 bg-violet-50 border-violet-200";
   return "text-emerald-700 bg-emerald-50 border-emerald-200";
 }
 
@@ -226,6 +227,12 @@ function VentaCard({ venta, numero }: { venta: Venta; numero: number }) {
           )}
         </div>
       </div>
+
+      {venta.movimiento === "pagoDividido" && (
+        <p className="border-b px-3 py-1 text-[11px] text-muted-foreground tabular-nums" data-reparto>
+          {textoPagoDividido(venta)}
+        </p>
+      )}
 
       {/* Apartado pill */}
       {apartado && venta.idApartado && (

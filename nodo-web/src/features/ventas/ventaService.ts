@@ -23,6 +23,7 @@ import {
   fechaISO_MX,
   fechaISOStrict,
   generarID,
+  llevaTransferencia,
   type Venta,
   type VentaArticulo,
   type MovimientoPago,
@@ -310,7 +311,7 @@ function buildVenta(p: NuevaVentaInput & {
   if (p.comicion) v.comicion = p.comicion;
   if (p.statusComision) v.statusComision = p.statusComision;
   if (p.pagoClip) v.pagoClip = p.pagoClip;
-  if (p.movimiento === "pagoTransferencia" && p.cuentaTransferencia) {
+  if (llevaTransferencia(p) && p.cuentaTransferencia) {
     v.cuentaTransferencia = p.cuentaTransferencia;
   }
   if (p.descuentoPuntos && Number(p.descuentoPuntos) > 0) {

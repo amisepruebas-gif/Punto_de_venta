@@ -7,6 +7,7 @@ import {
   Coins,
   CreditCard,
   Gift,
+  Split,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -17,6 +18,7 @@ import { useSucursal } from "@/features/sucursal/useSucursal";
 import { useNegocio } from "@/features/negocio/useNegocio";
 import { UsarPuntosModal } from "@/features/puntos/UsarPuntosModal";
 import { UsarRegaloModal } from "@/features/puntos/UsarRegaloModal";
+import { PagoDivididoModal } from "./PagoDivididoModal";
 import { REGALO_HABILITADO } from "@/features/puntos/regalo";
 import { useTerminalClip } from "@/features/clip/useTerminalClip";
 import { CashbackMayoreoModal } from "@/features/cashbackMayoreo/CashbackMayoreoModal";
@@ -39,6 +41,11 @@ import {
   cuentaDeVenta,
   estadoClienteEspecial,
   textoEstadoClienteEspecial,
+  DIVISION_VACIA,
+  datosDeDivision,
+  pesosExactos,
+  resolverDivision,
+  textoPagoDividido,
   type ClienteEspecialVenta,
   type CuentaTransferenciaVenta,
   type MovimientoPago,
@@ -58,12 +65,13 @@ const BILLETES: Array<{ d: number; src: string }> = [
 
 const COMISION_DEFAULT = 0.04; // 4 % — mismo valor hardcoded en Android nodo_1
 
-type Metodo = "pagoEfectivo" | "pagoTarjeta" | "pagoTransferencia";
+type Metodo = MovimientoPago;
 
 const METODOS: Array<{ id: Metodo; etiqueta: string; Icono: LucideIcon }> = [
   { id: "pagoEfectivo", etiqueta: "Efectivo", Icono: Banknote },
   { id: "pagoTarjeta", etiqueta: "Tarjeta", Icono: CreditCard },
   { id: "pagoTransferencia", etiqueta: "Transferencia", Icono: ArrowLeftRight },
+  { id: "pagoDividido", etiqueta: "Dividido", Icono: Split },
 ];
 
 /** Pesos sin centavos y con separador de miles: 1400 → "$1,400". */
@@ -103,6 +111,8 @@ export type CobrarPayload = {
   /** Con tarjeta: el cobro se manda a la terminal Clip de la caja. Sin esto
    *  (sin terminal, sin internet o "Cobrar sin terminal") se cobra a mano. */
   terminalClip?: boolean;
+  /** Con pago dividido: cuánto se cubre con cada forma (sin comisión). */
+  datosPagoDividido?: Record<string, unknown>;
   /** Con transferencia: la cuenta que mostraba la caja al cobrar. */
   cuentaTransferencia?: CuentaTransferenciaVenta;
   /** Cliente con precio especial (cajas de mayoreo). */
@@ -135,6 +145,9 @@ type Props = {
  * de pago, lo de cada forma (billetes con scroll horizontal y lo recibido,
  * la comisión o los datos de transferencia), los avisos y COBRAR. Los avisos
  * viven aquí para no tapar nunca la lista.
+ *
+ * DIVIDIDO abre su ventana para repartir el total entre las tres formas; la
+ * de tarjeta solo si la caja tiene terminal vinculada.
  *
  * Sin TARJETA/TRANSFERENCIA elegidas, COBRAR usa EFECTIVO por default.
  */
@@ -183,6 +196,9 @@ export function PagoFooter({ onCobrar, resetSignal }: Props) {
   );
   const [recibido, setRecibido] = useState("");
   const [metodo, setMetodo] = useState<Metodo>("pagoEfectivo");
+  // Pago dividido: lo que se cubre con cada forma (se captura en su ventana).
+  const [division, setDivision] = useState(DIVISION_VACIA);
+  const [divisionOpen, setDivisionOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Canje de puntos: descuento (pesos) + cliente identificado para acreditar.
   const [descuentoPuntos, setDescuentoPuntos] = useState(0);
@@ -286,16 +302,33 @@ export function PagoFooter({ onCobrar, resetSignal }: Props) {
 
   // Comisión — solo aplica con tarjeta y si la sucursal tiene cobrarComision=true
   const comisionPct = sucursal?.comisionTarjetaPct ?? COMISION_DEFAULT;
-  const comisionEnabled =
-    !!sucursal?.cobrarComision && metodo === "pagoTarjeta" && total > 0;
-  const comision = comisionEnabled ? Math.round(total * comisionPct) : 0;
+  // En un pago dividido la comisión es solo sobre la parte de tarjeta, y esa
+  // parte solo se puede usar con la terminal vinculada a la caja.
+  const dividido = metodo === "pagoDividido";
+  const div = resolverDivision(division, total, {
+    conTarjeta: !!terminalSerial,
+    comisionPct: sucursal?.cobrarComision ? comisionPct : 0,
+  });
+  const llevaTarjeta = metodo === "pagoTarjeta" || (dividido && div.tarjeta > 0);
+  const comisionEnabled = !!sucursal?.cobrarComision && llevaTarjeta && total > 0;
+  const comision = !comisionEnabled
+    ? 0
+    : dividido
+      ? div.comision
+      : Math.round(total * comisionPct);
   const totalConTarjeta = total + comision;
   // Con terminal Clip asignada y con internet, la tarjeta se cobra en ella.
-  const conTerminal = metodo === "pagoTarjeta" && !!terminalSerial && enLinea;
+  const conTerminal = llevaTarjeta && !!terminalSerial && enLinea;
+  const llevaTransferencia =
+    metodo === "pagoTransferencia" || (dividido && div.transferencia > 0);
 
   const recibidoNum = Number(recibido) || 0;
   const cambio =
-    metodo === "pagoEfectivo" ? Math.max(0, recibidoNum - total) : 0;
+    metodo === "pagoEfectivo"
+      ? Math.max(0, recibidoNum - total)
+      : dividido
+        ? div.cambio
+        : 0;
   const vacio = items.length === 0;
   const sinVendedor = !enTurno;
   const sinSesion = !negocioId || !sucursalId || !nodoId;
@@ -307,6 +340,8 @@ export function PagoFooter({ onCobrar, resetSignal }: Props) {
     if (items.length === 0) {
       setRecibido("");
       setMetodo("pagoEfectivo");
+      setDivision(DIVISION_VACIA);
+      setDivisionOpen(false);
       setError(null);
       setDescuentoPuntos(0);
       setClientePuntos(null);
@@ -352,6 +387,10 @@ export function PagoFooter({ onCobrar, resetSignal }: Props) {
       setError(`Falta $${(total - recibidoNum).toFixed(0)}`);
       return;
     }
+    if (dividido && div.error) {
+      setError(div.error);
+      return;
+    }
     setError(null);
 
     // En tarjeta el cliente paga total + comisión (si aplica). El montoCobro
@@ -362,26 +401,29 @@ export function PagoFooter({ onCobrar, resetSignal }: Props) {
         ? recibidoNum
         : metodo === "pagoTarjeta" && comisionEnabled
         ? totalConTarjeta
+        : dividido
+        ? div.montoPago
         : total;
 
     onCobrar({
       // Solo enviamos los items ACTIVOS (no desmarcados). Limpiamos
       // también las flags internas del carrito.
       articulos: itemsActivos.map(aVentaArticulo),
-      movimiento: metodo as MovimientoPago,
+      movimiento: metodo,
+      ...(dividido ? { datosPagoDividido: datosDeDivision(div) } : {}),
       montoCobro: String(total),
       montoPago: String(montoPago),
       cambio: String(cambio),
       enTurno,
       vendedorIdUsuario: vendedorIdUsuario ?? undefined,
-      ...(metodo === "pagoTarjeta"
+      ...(llevaTarjeta
         ? {
             comicion: String(comision),
             statusComision: comisionEnabled ? "con comision" : "sin comision",
             ...(conTerminal && !aMano ? { terminalClip: true } : {}),
           }
         : {}),
-      ...(metodo === "pagoTransferencia" && cuentaVisible
+      ...(llevaTransferencia && cuentaVisible
         ? { cuentaTransferencia: cuentaDeVenta(cuentaVisible) }
         : {}),
       ...(clientePuntos
@@ -440,7 +482,22 @@ export function PagoFooter({ onCobrar, resetSignal }: Props) {
   );
   // Mismas condiciones que antes deshabilitaban COBRAR.
   const puedeCobrar =
-    !vacio && !sinVendedor && !sinSesion && efectivoOK && !tieneDesmarcados;
+    !vacio &&
+    !sinVendedor &&
+    !sinSesion &&
+    efectivoOK &&
+    !tieneDesmarcados &&
+    !(dividido && div.error);
+  // «Efectivo $200 + Tarjeta $312», con la comisión en la tarjeta.
+  const repartoTexto = dividido
+    ? textoPagoDividido({
+        movimiento: metodo,
+        montoPago: String(div.montoPago),
+        cambio: "0",
+        comicion: String(comision),
+        datosPagoDividido: datosDeDivision(div),
+      })
+    : "";
 
   // Bajo el total: de dónde sale lo que se cobra.
   let desglose: string | null = null;
@@ -515,6 +572,9 @@ export function PagoFooter({ onCobrar, resetSignal }: Props) {
     ? efectivoOK
       ? `Efectivo · cambio ${pesos(cambio)}`
       : `Faltan ${pesos(faltan)} por recibir`
+    : dividido
+    ? (div.error ??
+      `${repartoTexto}${div.cambio > 0 ? ` · cambio ${pesosExactos(div.cambio)}` : ""}`)
     : metodo === "pagoTarjeta"
     ? `Tarjeta${conTerminal ? " · terminal Clip" : ""}${comisionEnabled ? " · con comisión" : ""}`
     : cuentaVisible?.cual === "secundaria"
@@ -554,6 +614,19 @@ export function PagoFooter({ onCobrar, resetSignal }: Props) {
           setDescuentoInvalidado(false);
         }}
       />
+      {divisionOpen && (
+        <PagoDivididoModal
+          total={total}
+          division={division}
+          resuelta={div}
+          conTarjeta={!!terminalSerial}
+          onCambiar={(d) => {
+            setDivision(d);
+            setError(null);
+          }}
+          onClose={() => setDivisionOpen(false)}
+        />
+      )}
       <UsarRegaloModal
         open={usarRegaloOpen}
         maxTotal={maxRegaloAplicable}
@@ -671,7 +744,7 @@ export function PagoFooter({ onCobrar, resetSignal }: Props) {
         <div
           role="group"
           aria-label="Forma de pago"
-          className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1"
+          className="grid grid-cols-[1fr_1fr_1.35fr_1fr] gap-1 rounded-xl bg-muted p-1"
         >
           {METODOS.map(({ id, etiqueta, Icono }) => {
             const activo = metodo === id;
@@ -680,8 +753,12 @@ export function PagoFooter({ onCobrar, resetSignal }: Props) {
                 key={id}
                 type="button"
                 aria-pressed={activo}
-                onClick={() => setMetodo(id)}
-                className={`flex h-11 min-w-0 items-center justify-center gap-1.5 rounded-[9px] px-1 text-sm font-semibold transition-colors min-[860px]:flex-col min-[860px]:gap-0.5 min-[860px]:text-[12.5px] ${
+                onClick={() => {
+                  setMetodo(id);
+                  setError(null);
+                  if (id === "pagoDividido" && !vacio) setDivisionOpen(true);
+                }}
+                className={`flex h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-[9px] px-0.5 text-[12px] font-semibold transition-colors sm:flex-row sm:gap-1.5 sm:text-sm min-[860px]:flex-col min-[860px]:gap-0.5 min-[860px]:text-[12.5px] ${
                   activo
                     ? "bg-card text-marca-oscuro ring-2 ring-inset ring-marca"
                     : "text-muted-foreground hover:bg-card/60"
@@ -779,9 +856,56 @@ export function PagoFooter({ onCobrar, resetSignal }: Props) {
           </>
         )}
 
-        {metodo === "pagoTarjeta" && (
+        {dividido && (
+          <div
+            className="flex items-center justify-between gap-3 rounded-[10px] bg-muted px-3.5 py-2.5"
+            data-resumen-dividido
+          >
+            <div className="min-w-0 flex-1 text-sm tabular-nums">
+              {div.efectivo + div.tarjeta + div.transferencia === 0 ? (
+                <p className="text-muted-foreground">
+                  Reparte el total entre efectivo, tarjeta y transferencia.
+                </p>
+              ) : (
+                <>
+                  {div.efectivo > 0 && (
+                    <FilaPago
+                      etiqueta="Efectivo"
+                      valor={pesosExactos(div.efectivo)}
+                    />
+                  )}
+                  {div.tarjeta > 0 && (
+                    <FilaPago
+                      etiqueta={comision > 0 ? "Tarjeta con comisión" : "Tarjeta"}
+                      valor={pesosExactos(div.tarjetaConComision)}
+                    />
+                  )}
+                  {div.transferencia > 0 && (
+                    <FilaPago
+                      etiqueta="Transferencia"
+                      valor={pesosExactos(div.transferencia)}
+                    />
+                  )}
+                  {div.cambio > 0 && (
+                    <FilaPago etiqueta="Cambio" valor={pesosExactos(div.cambio)} />
+                  )}
+                </>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setDivisionOpen(true)}
+              disabled={vacio}
+              className="h-11 shrink-0 rounded-lg border bg-card px-3 text-sm font-semibold transition-colors hover:bg-muted disabled:opacity-50"
+            >
+              {div.efectivo + div.tarjeta + div.transferencia === 0 ? "Repartir" : "Cambiar"}
+            </button>
+          </div>
+        )}
+
+        {llevaTarjeta && (
           <div className="flex flex-col gap-2">
-            {comisionEnabled && (
+            {comisionEnabled && !dividido && (
               <div className="rounded-[10px] bg-muted px-3.5 py-2.5 text-sm tabular-nums">
                 <div className="flex justify-between gap-2">
                   <span>Artículos</span>
@@ -799,7 +923,9 @@ export function PagoFooter({ onCobrar, resetSignal }: Props) {
             )}
             <p className="text-[13px] text-muted-foreground">
               {conTerminal
-                ? "Se manda a la terminal Clip: el cliente paga ahí."
+                ? dividido
+                  ? `Al confirmar se mandan ${pesosExactos(div.tarjetaConComision)} a la terminal Clip.`
+                  : "Se manda a la terminal Clip: el cliente paga ahí."
                 : terminalSerial
                   ? "Sin internet: cobra en la terminal por tu cuenta y después toca Cobrar."
                   : "Cobra en la terminal y después toca Cobrar."}
@@ -811,7 +937,7 @@ export function PagoFooter({ onCobrar, resetSignal }: Props) {
             referencia opcional. Si la cuenta primaria falla, «Segunda cuenta»
             enseña la otra (solo para esta venta) y la venta guarda a cuál se
             pagó. */}
-        {metodo === "pagoTransferencia" && (
+        {llevaTransferencia && (
           <div
             className="rounded-[10px] bg-marca-suave px-3.5 py-2.5 text-marca-oscuro"
             data-cuenta={cuentaVisible?.cual ?? "ninguna"}
@@ -918,6 +1044,15 @@ export function PagoFooter({ onCobrar, resetSignal }: Props) {
         </button>
       )}
     </aside>
+  );
+}
+
+function FilaPago({ etiqueta, valor }: { etiqueta: string; valor: string }) {
+  return (
+    <p className="flex justify-between gap-2">
+      <span className="text-muted-foreground">{etiqueta}</span>
+      <span className="font-semibold">{valor}</span>
+    </p>
   );
 }
 

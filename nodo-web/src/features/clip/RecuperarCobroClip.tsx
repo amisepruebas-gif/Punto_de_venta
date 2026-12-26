@@ -3,6 +3,9 @@ import { FirebaseError } from "firebase/app";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import {
   accionRecuperacionClip,
+  montoTarjetaDe,
+  pesosExactos,
+  renglonesPagoDividido,
   type AccionRecuperacionClip,
   type CobroClip,
 } from "@shared";
@@ -11,13 +14,6 @@ import { fnConsultarCobroClip } from "@/firebase/callable";
 import type { CobroClipEnCurso } from "./clipStore";
 
 export type AccionRecuperar = AccionRecuperacionClip | "descartar" | "mas-tarde";
-
-/** Lo que pagó (o va a pagar) el cliente con tarjeta en esa venta. */
-export function montoTarjetaDe(v: { montoPago: string; movimiento: string; datosPagoDividido?: Record<string, unknown> }): number {
-  const efectivo =
-    v.movimiento === "pagoDividido" ? Number(v.datosPagoDividido?.efectivo) || 0 : 0;
-  return Math.round(((Number(v.montoPago) || 0) - efectivo) * 100) / 100;
-}
 
 const boton =
   "flex min-h-12 w-full items-center justify-center rounded-xl px-4 text-[15px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50";
@@ -58,7 +54,10 @@ export function RecuperarCobroClip({
         if (!vivo) return;
         setEstado({
           tipo: "listo",
-          accion: accionRecuperacionClip("terminal", r.data, registro.venta),
+          accion: accionRecuperacionClip("terminal", r.data, {
+            // Solo lo de la tarjeta: en un pago dividido el resto va aparte.
+            montoPago: String(montoTarjetaDe(registro.venta)),
+          }),
           cobro: r.data,
         });
       })
@@ -79,6 +78,11 @@ export function RecuperarCobroClip({
   }, [registro.cobroId, registro.fase, registro.venta, intento]);
 
   const monto = montoTarjetaDe(registro.venta);
+  // Pago dividido: lo que el cliente paga (o ya pagó) fuera de la terminal.
+  const aparte = renglonesPagoDividido({ ...registro.venta, cambio: "0" })
+    .filter((r) => r.etiqueta !== "Tarjeta")
+    .map((r) => `${pesosExactos(r.monto)} en ${r.etiqueta.toLowerCase()}`)
+    .join(" y ");
   let texto = "";
   let botones = null;
   if (estado.tipo === "cargando") {
@@ -173,6 +177,12 @@ export function RecuperarCobroClip({
         <p className="text-[15px] text-muted-foreground" aria-live="polite">
           {texto}
         </p>
+        {aparte && (
+          <p className="w-full rounded-lg bg-muted px-3 py-2 text-sm" data-pago-aparte>
+            Es un pago dividido: además van {aparte}. Si la venta no se guarda y ya los recibiste,
+            devuélvelos.
+          </p>
+        )}
         {botones && <div className="flex w-full flex-col gap-2 pt-1">{botones}</div>}
       </div>
     </div>

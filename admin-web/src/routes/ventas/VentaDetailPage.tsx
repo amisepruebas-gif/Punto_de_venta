@@ -7,6 +7,9 @@ import { Button } from "@/components/ui/button";
 import {
   desgloseVenta,
   etiquetaTarjetaClip,
+  llevaTransferencia,
+  renglonesPagoDividido,
+  textoCuentaDeVenta,
   NOMBRES_OPERACION_PUNTOS as NOMBRES_LEALTAD,
 } from "@shared";
 
@@ -204,7 +207,10 @@ export function VentaDetailPage() {
           {d.comision > 0 && (
             <>
               <Row label="Comisión tarjeta" value={`+ $${d.comision.toFixed(2)}`} />
-              <Row label="Pagó con tarjeta" value={`$${d.totalConComision.toFixed(2)}`} />
+              <Row
+                label={venta.movimiento === "pagoDividido" ? "Total con comisión" : "Pagó con tarjeta"}
+                value={`$${d.totalConComision.toFixed(2)}`}
+              />
             </>
           )}
           {venta.puntosClienteTelefono && (
@@ -242,13 +248,16 @@ export function VentaDetailPage() {
               />
             </>
           )}
-          {venta.datosPagoDividido && (
-            <div className="mt-2 rounded bg-muted p-2 text-xs">
+          {venta.movimiento === "pagoDividido" && (
+            <div className="mt-2 rounded bg-muted p-2 text-xs" data-reparto>
               <p className="mb-1 font-medium">Pago dividido:</p>
-              {Object.entries(venta.datosPagoDividido).map(([k, v]) => (
-                <Row key={k} label={k} value={`$${v}`} />
+              {renglonesPagoDividido(venta).map((r) => (
+                <Row key={r.etiqueta} label={r.etiqueta} value={`$${r.monto.toFixed(2)}`} />
               ))}
             </div>
+          )}
+          {llevaTransferencia(venta) && venta.cuentaTransferencia && (
+            <Row label="Transferencia a" value={textoCuentaDeVenta(venta.cuentaTransferencia)} />
           )}
           {venta.apartado === "1" && (
             <Row

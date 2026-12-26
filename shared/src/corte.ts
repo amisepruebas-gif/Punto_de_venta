@@ -7,7 +7,7 @@
 // corte abierto (el admin) los saca de las ventas con estas funciones.
 
 import type { Corte, Venta } from "./schema";
-import { pagadaASecundaria } from "./transferencia";
+import { partesDePago } from "./pagoDividido";
 
 const TZ = "America/Mexico_City";
 
@@ -96,17 +96,11 @@ export function sumarVentasDeCorte(
     const monto = Number(v.montoCobro) || 0;
     t.ventas += 1;
     t.total += monto;
-    if (v.movimiento === "pagoEfectivo") t.efectivo += monto;
-    else if (v.movimiento === "pagoTransferencia") {
-      t.transferencia += monto;
-      if (pagadaASecundaria(v)) t.transferenciaSecundaria += monto;
-    } else if (v.movimiento === "pagoTarjeta") t.tarjeta += monto;
-    else if (v.movimiento === "pagoDividido" && v.datosPagoDividido) {
-      const d = v.datosPagoDividido;
-      t.efectivo += Number(d.efectivo) || 0;
-      t.transferencia += Number(d.transferencia) || 0;
-      t.tarjeta += Number(d.tarjeta) || 0;
-    }
+    const p = partesDePago(v);
+    t.efectivo += p.efectivo;
+    t.transferencia += p.transferencia;
+    t.transferenciaSecundaria += p.transferenciaSecundaria;
+    t.tarjeta += p.tarjeta;
   }
   return t;
 }

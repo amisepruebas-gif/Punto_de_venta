@@ -7,6 +7,9 @@ import type { CobrarPayload } from "./PagoFooter";
 import {
   desgloseVenta,
   mostrarMetaTicket,
+  llevaTransferencia,
+  pesosExactos,
+  renglonesPagoDividido,
   type MovimientoPago,
   type TicketLinea,
 } from "@shared";
@@ -96,6 +99,16 @@ export function ConfirmarVentaModal({ data, onCancel, onConfirm }: Props) {
   const pago = Number(data.montoPago) || 0;
   const cambio = Number(data.cambio) || 0;
   const conComision = d.comision > 0;
+  const renglones = renglonesPagoDividido(data);
+  // Pago dividido: lo que hay que tener en la mano antes de confirmar.
+  const antes = renglones
+    .filter((r) => r.etiqueta === "Efectivo" || r.etiqueta === "Transferencia")
+    .map((r) =>
+      r.etiqueta === "Efectivo"
+        ? `recibe el efectivo (${pesosExactos(r.monto + cambio)})`
+        : `revisa que llegó la transferencia (${pesosExactos(r.monto)})`,
+    )
+    .join(" y ");
   const totalFinal = conComision ? d.totalConComision : d.total;
 
   const encabezado = cfg?.encabezado ?? [];
@@ -302,11 +315,23 @@ export function ConfirmarVentaModal({ data, onCancel, onConfirm }: Props) {
                 </>
               )}
               <FilaTotal
-                label={conComision ? "TOTAL CON TARJETA" : "TOTAL"}
+                label={
+                  !conComision
+                    ? "TOTAL"
+                    : renglones.length > 0
+                      ? "TOTAL CON COMISIÓN"
+                      : "TOTAL CON TARJETA"
+                }
                 valor={`$${totalFinal}`}
                 grande
               />
-              <FilaTotal label="Pago" valor={`$${pago}`} />
+              {renglones.length > 0 ? (
+                renglones.map((r) => (
+                  <FilaTotal key={r.etiqueta} label={r.etiqueta} valor={pesosExactos(r.monto)} />
+                ))
+              ) : (
+                <FilaTotal label="Pago" valor={`$${pago}`} />
+              )}
               {data.movimiento === "pagoEfectivo" && cambio > 0 && (
                 <FilaTotal label="Cambio" valor={`$${cambio}`} />
               )}
@@ -314,7 +339,7 @@ export function ConfirmarVentaModal({ data, onCancel, onConfirm }: Props) {
 
             <p className="pt-2 text-center text-[12px] font-bold uppercase tracking-wider">
               {METODO_LABEL[data.movimiento]}
-              {data.movimiento === "pagoTransferencia" &&
+              {llevaTransferencia(data) &&
                 data.cuentaTransferencia?.cual === "secundaria" &&
                 " · 2ª cuenta"}
             </p>
@@ -364,6 +389,15 @@ export function ConfirmarVentaModal({ data, onCancel, onConfirm }: Props) {
 
         {/* Acciones — fuera del recibo, sobre el backdrop */}
         <div className="mt-3 space-y-1.5">
+          {antes && !error && (
+            <p
+              className="rounded-md bg-white/95 px-3 py-2 text-center text-[13px] font-medium text-zinc-800"
+              data-antes-de-confirmar
+            >
+              Antes de confirmar: {antes}.
+              {data.terminalClip && " La tarjeta se cobra al confirmar."}
+            </p>
+          )}
           {error && (
             <p
               className="rounded-md bg-destructive px-3 py-2 text-center text-xs text-destructive-foreground"

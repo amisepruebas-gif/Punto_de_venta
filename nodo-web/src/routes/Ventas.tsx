@@ -42,6 +42,7 @@ import {
   ean13Ok,
   etiquetaTarjetaClip,
   generarID,
+  montoTarjetaDe,
   clasificarErrorPuntos,
   pagoClipDeCobro,
   pagoClipManual,
@@ -98,7 +99,6 @@ import {
 import { CobroClipOverlay } from "@/features/clip/CobroClipOverlay";
 import {
   RecuperarCobroClip,
-  montoTarjetaDe,
   type AccionRecuperar,
 } from "@/features/clip/RecuperarCobroClip";
 import { CobroSinResolver, useCobroTerminal } from "@/features/clip/useCobroTerminal";

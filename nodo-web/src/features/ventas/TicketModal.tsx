@@ -8,7 +8,14 @@ import {
   compartirPDF,
 } from "./ticketService";
 import { subtotalItem } from "./carritoStore";
-import { desgloseVenta, etiquetaTarjetaClip, type MovimientoPago, type Venta } from "@shared";
+import {
+  desgloseVenta,
+  etiquetaTarjetaClip,
+  pesosExactos,
+  renglonesPagoDividido,
+  type MovimientoPago,
+  type Venta,
+} from "@shared";
 
 const METODO_LABEL: Record<MovimientoPago, string> = {
   pagoEfectivo: "EFECTIVO",
@@ -66,6 +73,7 @@ export function TicketModal({ venta, onClose }: Props) {
   const pago = Number(venta.montoPago) || 0;
   const cambio = Number(venta.cambio) || 0;
   const conComision = d.comision > 0;
+  const renglones = renglonesPagoDividido(venta);
 
   return (
     <div
@@ -234,13 +242,24 @@ export function TicketModal({ venta, onClose }: Props) {
               </div>
             </>
           )}
-          <div className="flex justify-between text-sm">
-            <span className="text-muted-foreground">Monto pago</span>
-            <span className="font-medium tabular-nums">${pago.toFixed(0)}</span>
-          </div>
+          {renglones.length > 0 ? (
+            renglones.map((r) => (
+              <div key={r.etiqueta} className="flex justify-between text-sm">
+                <span className="text-muted-foreground">{r.etiqueta}</span>
+                <span className="font-medium tabular-nums">{pesosExactos(r.monto)}</span>
+              </div>
+            ))
+          ) : (
+            <div className="flex justify-between text-sm">
+              <span className="text-muted-foreground">Monto pago</span>
+              <span className="font-medium tabular-nums">${pago.toFixed(0)}</span>
+            </div>
+          )}
           {venta.pagoClip && (
             <div className="flex justify-between text-sm">
-              <span className="text-muted-foreground">Tarjeta</span>
+              <span className="text-muted-foreground">
+                {renglones.length > 0 ? "Terminal" : "Tarjeta"}
+              </span>
               <span className="font-medium">
                 {etiquetaTarjetaClip(venta.pagoClip) || "Terminal Clip"}
               </span>
@@ -256,7 +275,11 @@ export function TicketModal({ venta, onClose }: Props) {
           )}
           <div className="flex items-baseline justify-between border-t pt-1.5">
             <span className="text-sm font-semibold">
-              {conComision ? "TOTAL CON TARJETA" : "TOTAL"}
+              {!conComision
+                ? "TOTAL"
+                : renglones.length > 0
+                  ? "TOTAL CON COMISIÓN"
+                  : "TOTAL CON TARJETA"}
             </span>
             <span className="text-2xl font-bold tabular-nums">
               ${(conComision ? d.totalConComision : d.total).toFixed(0)}

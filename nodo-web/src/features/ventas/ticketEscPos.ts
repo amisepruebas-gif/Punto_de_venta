@@ -4,6 +4,8 @@ import {
   etiquetaTarjetaClip,
   mostrarMetaTicket,
   pesosDeCentavos,
+  pesosExactos,
+  renglonesPagoDividido,
   subtotalLinea,
 } from "@shared";
 import type {
@@ -183,18 +185,25 @@ export function formatearTicketEscPos(
     if (d.regalo > 0) out.push(`[L]Credito de regalo[R]-$${m(d.regalo)}\n`);
   }
 
+  const renglones = renglonesPagoDividido(venta);
   if (d.comision > 0) {
     out.push(`[L]Subtotal[R]$${venta.montoCobro}\n`);
     out.push(`[L]Comision[R]+$${venta.comicion}\n`);
     out.push(
-      `[L]<b>Total con tarjeta</b>[R]<b>$${venta.montoPago}</b>\n`,
+      renglones.length > 0
+        ? `[L]<b>Total con comision</b>[R]<b>$${m(d.totalConComision)}</b>\n`
+        : `[L]<b>Total con tarjeta</b>[R]<b>$${venta.montoPago}</b>\n`,
     );
   } else {
     out.push(`[L]<font size='big'>TOTAL</font>` +
       `[R]<font size='big'><b>$${venta.montoCobro}</b></font>\n`);
   }
 
-  out.push(`[L]Pago[R]$${venta.montoPago}\n`);
+  if (renglones.length > 0) {
+    for (const r of renglones) out.push(`[L]${r.etiqueta}[R]${pesosExactos(r.monto)}\n`);
+  } else {
+    out.push(`[L]Pago[R]$${venta.montoPago}\n`);
+  }
   if (venta.movimiento === "pagoEfectivo" && Number(venta.cambio) > 0) {
     out.push(`[L]Cambio[R]<b>$${venta.cambio}</b>\n`);
   }

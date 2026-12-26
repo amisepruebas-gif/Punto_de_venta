@@ -80,14 +80,22 @@ export function cuentaDeVenta(c: {
   };
 }
 
-/** true si la venta se pagó por transferencia a la segunda cuenta. */
-export function pagadaASecundaria(
-  v: Pick<Venta, "movimiento"> & Partial<Pick<Venta, "cuentaTransferencia">>,
+/** true si la venta trae transferencia (completa o en un pago dividido). */
+export function llevaTransferencia(
+  v: Pick<Venta, "movimiento"> & Partial<Pick<Venta, "datosPagoDividido">>,
 ): boolean {
   return (
-    v.movimiento === "pagoTransferencia" &&
-    v.cuentaTransferencia?.cual === "secundaria"
+    v.movimiento === "pagoTransferencia" ||
+    (v.movimiento === "pagoDividido" && Number(v.datosPagoDividido?.transferencia) > 0)
   );
+}
+
+/** true si lo que la venta trae de transferencia fue a la segunda cuenta. */
+export function pagadaASecundaria(
+  v: Pick<Venta, "movimiento"> &
+    Partial<Pick<Venta, "cuentaTransferencia" | "datosPagoDividido">>,
+): boolean {
+  return llevaTransferencia(v) && v.cuentaTransferencia?.cual === "secundaria";
 }
 
 /** Los últimos 4 dígitos, para nombrar la cuenta sin enseñarla completa. */

@@ -16,10 +16,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  llevaTransferencia,
   pagadaASecundaria,
   precioCobradoLinea,
   subtotalLinea,
   textoCuentaDeVenta,
+  textoPagoDividido,
   type MovimientoPago,
   type Venta,
   type VentaArticulo,
@@ -542,7 +544,7 @@ function VentaCard({
               </span>
             </p>
           )}
-          {venta.movimiento === "pagoTransferencia" &&
+          {llevaTransferencia(venta) &&
             venta.cuentaTransferencia && (
               <p className="text-[10px] text-muted-foreground" data-cuenta-venta>
                 {textoCuentaDeVenta(venta.cuentaTransferencia)}
@@ -560,6 +562,11 @@ function VentaCard({
         </div>
       </div>
 
+      {venta.movimiento === "pagoDividido" && (
+        <p className="border-b px-3 py-1 text-[11px] text-muted-foreground tabular-nums" data-reparto>
+          {textoPagoDividido(venta)}
+        </p>
+      )}
       {apartado && venta.idApartado && (
         <div className="border-b bg-amber-50 px-3 py-1 text-[11px] font-medium text-amber-900">
           Apartado · {venta.idApartado}

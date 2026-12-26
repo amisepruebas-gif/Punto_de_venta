@@ -1,6 +1,7 @@
 import QRCode from "qrcode";
 import {
   desgloseVenta,
+  renglonesPagoDividido,
   etiquetaTarjetaClip,
   mostrarMetaTicket,
   precioCobradoLinea,
@@ -79,6 +80,7 @@ export async function generarTicketPDF(params: {
   // Precio COBRADO por línea (promo o mayoreo en `descuento`, 3x2 incluido).
   // Antes usaba el precio de lista y el ticket no cuadraba con el total.
   const d = desgloseVenta(venta);
+  const renglones = renglonesPagoDividido(venta);
   const filaPdf = (label: string, valor: string): PdfBlock => ({
     columns: [
       { text: label, fontSize: 9 },
@@ -225,7 +227,15 @@ export async function generarTicketPDF(params: {
         : []),
       {
         columns: [
-          { text: d.comision > 0 ? "Total con tarjeta" : "Total", bold: true },
+          {
+            text:
+              d.comision === 0
+                ? "Total"
+                : renglones.length > 0
+                  ? "Total con comisión"
+                  : "Total con tarjeta",
+            bold: true,
+          },
           {
             text: `$${(d.comision > 0 ? d.totalConComision : d.total).toFixed(2)}`,
             alignment: "right",
@@ -241,11 +251,12 @@ export async function generarTicketPDF(params: {
           { text: metodoPago, alignment: "right", fontSize: 9 },
         ],
       },
+      ...renglones.map((r) => filaPdf(r.etiqueta, `$${r.monto.toFixed(2)}`)),
       // Cobro con la terminal Clip: marca y últimos 4 dígitos.
       venta.pagoClip
         ? {
             columns: [
-              { text: "Tarjeta", fontSize: 9 },
+              { text: renglones.length > 0 ? "Terminal" : "Tarjeta", fontSize: 9 },
               {
                 text: etiquetaTarjetaClip(venta.pagoClip) || "Terminal Clip",
                 alignment: "right",

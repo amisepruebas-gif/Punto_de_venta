@@ -553,6 +553,9 @@ export type Venta = {
   idApartado?: string;
   fecha: string; // "YYYY-MM-DD HH:mm:ss"
   fechaISO: string; // ISO 8601 estricto para queries
+  /** Con "pagoDividido": pesos cubiertos con cada forma (`efectivo`,
+   *  `tarjeta` sin comisión, `transferencia`); suman `montoCobro`. Ver
+   *  shared/src/pagoDividido.ts. */
   datosPagoDividido?: Record<string, unknown>;
 
   negocioId: string; // necesario para collectionGroup queries admin

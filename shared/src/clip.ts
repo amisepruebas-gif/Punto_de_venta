@@ -148,8 +148,8 @@ export type VentaConDescuentos = {
 /**
  * La tarjeta ya se cobró, pero el cashback o el crédito de regalo no se pudo
  * descontar (y no se va a poder). La venta se guarda SIN ese descuento y la
- * diferencia se cobra en efectivo: pago dividido tarjeta + efectivo, que el
- * corte ya suma. Nunca se guarda un descuento que no se descontó.
+ * diferencia se cobra en efectivo: pago dividido (si ya lo era, se suma a su
+ * parte de efectivo), que el corte ya suma. Nunca se guarda un descuento que no se descontó.
  */
 export function ventaSinDescuentoConEfectivo<T extends VentaConDescuentos>(
   venta: T,
@@ -161,16 +161,18 @@ export function ventaSinDescuentoConEfectivo<T extends VentaConDescuentos>(
   const dd = venta.movimiento === "pagoDividido" ? venta.datosPagoDividido : undefined;
   const tarjeta = dd ? Number(dd.tarjeta) || 0 : Number(venta.montoCobro) || 0;
   const efectivo = dd ? Number(dd.efectivo) || 0 : 0;
+  const transferencia = dd ? Number(dd.transferencia) || 0 : 0;
   const r: T = {
     ...venta,
     montoCobro: String((Number(venta.montoCobro) || 0) + diferencia),
     montoPago: String((Number(venta.montoPago) || 0) + diferencia),
-    cambio: "0",
+    // El cambio de lo que ya se había recibido en efectivo no se mueve.
+    cambio: dd ? venta.cambio : "0",
     movimiento: "pagoDividido",
     datosPagoDividido: {
       tarjeta: String(tarjeta),
       efectivo: String(efectivo + diferencia),
-      transferencia: "0",
+      transferencia: String(transferencia),
     },
   };
   if (quitar === "cashback") {

@@ -23,4 +23,5 @@ export * from "./articuloMayoreo";
 export * from "./cobroEspecial";
 export * from "./corte";
 export * from "./transferencia";
+export * from "./pagoDividido";
 export * from "./clienteEspecial";

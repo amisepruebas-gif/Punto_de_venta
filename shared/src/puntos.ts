@@ -158,7 +158,7 @@ export type DesgloseVenta = {
   total: number;
   /** Comisión por pago con tarjeta; 0 si no aplica. */
   comision: number;
-  /** Lo que paga el cliente con tarjeta: total + comisión. */
+  /** Lo que paga el cliente: total + comisión. */
   totalConComision: number;
 };
 
@@ -179,7 +179,8 @@ export function desgloseVenta(v: VentaDesglosable, sumaArticulos?: number): Desg
     sumaArticulos ?? (v.articulos ?? []).reduce((s, l) => s + subtotalLinea(l), 0);
   const total = num(v.montoCobro);
   const comision =
-    v.movimiento === "pagoTarjeta" && v.statusComision === "con comision"
+    (v.movimiento === "pagoTarjeta" || v.movimiento === "pagoDividido") &&
+    v.statusComision === "con comision"
       ? Math.max(0, num(v.comicion))
       : 0;
   return {

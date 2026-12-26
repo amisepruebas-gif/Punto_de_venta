@@ -25,7 +25,7 @@ import {
   DOC_VENTAS_AC,
   avisoCorteYaAbierto,
   fechaISO_MX,
-  pagadaASecundaria,
+  partesDePago,
   parseFechaFlexible,
   ymdMX,
   ymdPaddedMX,
@@ -194,17 +194,11 @@ async function calcularTotales(
     const monto = Number(v.montoCobro) || 0;
     totalGeneral += monto;
 
-    if (v.movimiento === "pagoEfectivo") totalEfectivo += monto;
-    else if (v.movimiento === "pagoTransferencia") {
-      totalTransferencia += monto;
-      if (pagadaASecundaria(v)) totalTransferenciaSecundaria += monto;
-    } else if (v.movimiento === "pagoTarjeta") totalTarjeta += monto;
-    else if (v.movimiento === "pagoDividido" && v.datosPagoDividido) {
-      const dd = v.datosPagoDividido as Record<string, string>;
-      totalEfectivo += Number(dd.efectivo) || 0;
-      totalTransferencia += Number(dd.transferencia) || 0;
-      totalTarjeta += Number(dd.tarjeta) || 0;
-    }
+    const p = partesDePago(v);
+    totalEfectivo += p.efectivo;
+    totalTransferencia += p.transferencia;
+    totalTransferenciaSecundaria += p.transferenciaSecundaria;
+    totalTarjeta += p.tarjeta;
   });
 
   return {
