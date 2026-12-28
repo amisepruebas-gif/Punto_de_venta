@@ -13,6 +13,7 @@ import { useVentasHoyRT } from "@/features/ventas-admin/useVentasAdmin";
 import { useArticulos } from "@/features/articulos/useArticulos";
 import { useSucursales } from "@/features/sucursales/useSucursales";
 import { useCortesActivos } from "@/features/cortes-admin/useCortesAdmin";
+import { ClientesDashboard } from "@/features/clientes-mayoreo/ClientesDashboard";
 import {
   Card,
   CardContent,
@@ -94,6 +95,8 @@ export function Dashboard() {
           to="/sucursales"
         />
       </div>
+
+      <ClientesDashboard />
 
       {/* Ventas por sucursal hoy */}
       {sucursales.length > 0 && (

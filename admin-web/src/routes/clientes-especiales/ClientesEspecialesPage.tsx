@@ -1,119 +1,123 @@
-import { useEffect, useMemo, useState } from "react";
-import { BadgePercent, Search } from "lucide-react";
-import { collection, onSnapshot } from "firebase/firestore";
-import { db } from "@/firebase/config";
-import { trackSnapshot } from "@/lib/firestoreStats";
+import { useMemo, useState, type FormEvent } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { Search, UserRound } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useNegocio } from "@/hooks/useNegocio";
-import { useSucursales } from "@/features/sucursales/useSucursales";
 import {
-  MINIMO_MES_CLIENTE_ESPECIAL_CENTAVOS,
-  PIEZAS_MAYOREO,
-  compradoEnMes,
-  estadoClienteEspecial,
-  fechaCortaMX,
+  guardarMinimoValor,
+  useClientesMayoreo,
+} from "@/features/clientes-mayoreo/clientesService";
+import {
+  EtiquetaValor,
+  Semaforo,
+  textoPromedio,
+} from "@/features/clientes-mayoreo/EstadoClienteUI";
+import {
+  avisosDeClientes,
+  clientesNuevos,
   normalizarTexto,
-  paths,
   pesosClienteEspecial,
-  textoEstadoClienteEspecial,
-  type ClienteEspecial,
+  telefonoLegible,
+  type EstadoCliente,
 } from "@shared";
 
-/** Lista en vivo de los clientes con precio especial (solo lectura). */
-function useClientesEspeciales(negocioId: string | null) {
-  const [clientes, setClientes] = useState<ClienteEspecial[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    if (!negocioId) return;
-    setLoading(true);
-    const ruta = paths.clientesEspecialesCol(negocioId);
-    return onSnapshot(
-      collection(db, ruta),
-      (snap) => {
-        trackSnapshot(snap);
-        setClientes(snap.docs.map((d) => d.data() as ClienteEspecial));
-        setLoading(false);
-        setError(null);
-      },
-      (e) => {
-        console.error("useClientesEspeciales error:", e);
-        setError(e.message);
-        setLoading(false);
-      },
+type Filtro = "todos" | "avisos" | "verde" | "amarillo" | "naranja" | "rojo" | "valor" | "nuevos";
+
+const FILTROS: ReadonlyArray<{ id: Filtro; etiqueta: string }> = [
+  { id: "todos", etiqueta: "Todos" },
+  { id: "avisos", etiqueta: "Avisos" },
+  { id: "verde", etiqueta: "Al día" },
+  { id: "amarillo", etiqueta: "10 días" },
+  { id: "naranja", etiqueta: "15 días" },
+  { id: "rojo", etiqueta: "25 días" },
+  { id: "valor", etiqueta: "De valor" },
+  { id: "nuevos", etiqueta: "Nuevos" },
+];
+
+function filtrar(estados: EstadoCliente[], filtro: Filtro): EstadoCliente[] {
+  if (filtro === "avisos") return avisosDeClientes(estados);
+  if (filtro === "nuevos") {
+    const porTel = new Map(estados.map((e) => [e.cliente.telefono, e]));
+    return clientesNuevos(estados.map((e) => e.cliente)).map((c) => porTel.get(c.telefono)!);
+  }
+  return estados
+    .filter((e) =>
+      filtro === "todos"
+        ? true
+        : filtro === "valor"
+          ? e.valor.deValor
+          : e.semaforo.color === filtro,
+    )
+    .sort(
+      (a, b) =>
+        b.valor.promedioCentavos - a.valor.promedioCentavos ||
+        a.cliente.nombre.localeCompare(b.cliente.nombre, "es"),
     );
-  }, [negocioId]);
-  return { clientes, loading, error };
 }
 
 /**
- * Clientes con precio especial de las cajas de mayoreo (aparte del cashback).
- * Se registran en la caja; aquí se ven con su estado del mes.
+ * Clientes de la caja de mayoreo: su semáforo de días sin comprar, cuánto
+ * compran y quién falta en el grupo de WhatsApp. Se registran en la caja.
  */
 export function ClientesEspecialesPage() {
-  const { negocioId } = useNegocio();
-  const { sucursales } = useSucursales();
-  const { clientes, loading, error } = useClientesEspeciales(negocioId);
+  const { estados, minimoPesos, loading, error } = useClientesMayoreo();
+  const [params, setParams] = useSearchParams();
   const [busca, setBusca] = useState("");
-  // El estado depende de la fecha: se recalcula cada minuto.
-  const [ahora, setAhora] = useState(() => Date.now());
-  useEffect(() => {
-    const t = window.setInterval(() => setAhora(Date.now()), 60_000);
-    return () => window.clearInterval(t);
-  }, []);
-
-  const nombreSucursal = (sid: string) =>
-    sucursales.find((s) => s.sucursalId === sid)?.nombre ?? sid;
+  const filtro = FILTROS.find((f) => f.id === params.get("ver"))?.id ?? "todos";
 
   const filas = useMemo(() => {
     const q = normalizarTexto(busca.trim());
     const digitos = busca.replace(/\D/g, "");
-    return clientes
-      .filter((c) => {
-        if (!q) return true;
-        return (
-          normalizarTexto(c.nombre ?? "").includes(q) ||
-          (digitos.length >= 3 && (c.telefono.includes(digitos) || (c.tarjeta ?? "").includes(digitos)))
-        );
-      })
-      .map((c) => ({ c, e: estadoClienteEspecial(c, ahora) }))
-      .sort((a, b) => (a.c.nombre ?? "").localeCompare(b.c.nombre ?? "", "es"));
-  }, [clientes, busca, ahora]);
-
-  const activos = filas.filter((f) => f.e.activo).length;
+    return filtrar(estados, filtro).filter(({ cliente: c }) => {
+      if (!q) return true;
+      return (
+        normalizarTexto(c.nombre ?? "").includes(q) ||
+        (digitos.length >= 3 &&
+          (c.telefono.includes(digitos) || (c.tarjeta ?? "").includes(digitos)))
+      );
+    });
+  }, [estados, filtro, busca]);
 
   return (
     <div className="container max-w-5xl space-y-4 py-6">
       <div className="flex items-start gap-3">
-        <BadgePercent className="mt-1 h-5 w-5 text-muted-foreground" />
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Clientes especiales</h1>
-          <p className="text-sm text-muted-foreground">
-            Se registran en la caja de mayoreo. Tienen precio especial (desde{" "}
-            {PIEZAS_MAYOREO} piezas de un mismo artículo) el primer mes; después, si el mes anterior
-            compraron {pesosClienteEspecial(MINIMO_MES_CLIENTE_ESPECIAL_CENTAVOS)} o
-            más. Sus meses se cuentan desde el día en que se registraron.
+        <UserRound className="mt-1 h-5 w-5 text-muted-foreground" />
+        <div className="space-y-2">
+          <h1 className="text-2xl font-bold tracking-tight">Clientes mayoreo</h1>
+          <p className="max-w-2xl text-sm text-muted-foreground">
+            Se registran en la caja de mayoreo con su celular. Toca uno para ver su
+            historial y ponerle sus precios.
           </p>
+          <MinimoValor actual={minimoPesos} />
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="relative w-full max-w-sm">
-          <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-          <Input
-            value={busca}
-            onChange={(e) => setBusca(e.target.value)}
-            placeholder="Buscar por nombre, teléfono o tarjeta"
-            className="pl-8"
-            aria-label="Buscar cliente"
-          />
-        </div>
-        {!loading && (
-          <p className="text-sm text-muted-foreground" data-resumen>
-            {clientes.length} {clientes.length === 1 ? "cliente" : "clientes"} · {activos} con
-            precio especial hoy
-          </p>
-        )}
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Ver">
+        {FILTROS.map((f) => (
+          <Button
+            key={f.id}
+            size="sm"
+            variant={filtro === f.id ? "default" : "outline"}
+            aria-pressed={filtro === f.id}
+            data-filtro={f.id}
+            onClick={() => setParams(f.id === "todos" ? {} : { ver: f.id }, { replace: true })}
+          >
+            {f.etiqueta}
+            <span className="ml-1.5 tabular-nums opacity-70">{filtrar(estados, f.id).length}</span>
+          </Button>
+        ))}
+      </div>
+
+      <div className="relative w-full max-w-sm">
+        <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+        <Input
+          value={busca}
+          onChange={(e) => setBusca(e.target.value)}
+          placeholder="Buscar por nombre, celular o tarjeta"
+          className="pl-8"
+          aria-label="Buscar cliente"
+        />
       </div>
 
       {error ? (
@@ -122,57 +126,119 @@ export function ClientesEspecialesPage() {
         <p className="py-8 text-center text-sm text-muted-foreground">Cargando…</p>
       ) : filas.length === 0 ? (
         <p className="rounded-lg border border-dashed p-10 text-center text-sm text-muted-foreground">
-          {clientes.length === 0
-            ? "Aún no hay clientes especiales. Se registran en la caja de mayoreo, en «Cliente especial»."
-            : "Ningún cliente coincide con la búsqueda."}
+          {estados.length === 0
+            ? "Aún no hay clientes. Se registran en la caja de mayoreo, en «Cliente», o al invitarlos al grupo de WhatsApp."
+            : "Ninguno en esta lista."}
         </p>
       ) : (
         <ul className="grid gap-3 md:grid-cols-2">
-          {filas.map(({ c, e }) => (
-            <li key={c.telefono} className="rounded-lg border bg-card p-4" data-cliente={c.telefono}>
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="truncate font-semibold">{c.nombre}</p>
-                  <p className="text-xs text-muted-foreground tabular-nums">
-                    {c.telefono}
-                    {c.tarjeta ? ` · tarjeta ••${c.tarjeta.slice(-4)}` : " · sin tarjeta"}
-                  </p>
+          {filas.map((e) => (
+            <li key={e.cliente.telefono}>
+              <Link
+                to={`/clientes-especiales/${e.cliente.telefono}`}
+                data-cliente={e.cliente.telefono}
+                className="block rounded-lg border bg-card p-4 transition-colors hover:bg-accent/50"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold">{e.cliente.nombre}</p>
+                    <p className="text-xs text-muted-foreground tabular-nums">
+                      {telefonoLegible(e.cliente.telefono)}
+                      {e.cliente.tarjeta ? ` · tarjeta ••${e.cliente.tarjeta.slice(-4)}` : ""}
+                      {e.cliente.grupoISO ? "" : " · falta en el grupo"}
+                    </p>
+                  </div>
+                  <EtiquetaValor e={e} />
                 </div>
-                <span
-                  className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${
-                    e.activo ? "bg-emerald-100 text-emerald-800" : "bg-muted text-muted-foreground"
-                  }`}
-                  data-estado={e.activo ? "activo" : "inactivo"}
-                >
-                  {e.activo ? "Con precio especial" : "Sin precio especial"}
-                </span>
-              </div>
-              <p className="mt-2 text-sm" data-texto>
-                {textoEstadoClienteEspecial(e)}
-              </p>
-              <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
-                <div className="rounded-md bg-muted/50 p-2">
-                  <p className="text-muted-foreground">
-                    Este mes ({fechaCortaMX(e.inicioMs)} – {fechaCortaMX(e.finMs - 1)})
-                  </p>
-                  <p className="font-semibold tabular-nums" data-este-mes>
-                    {pesosClienteEspecial(e.compradoCentavos)}
-                  </p>
-                </div>
-                <div className="rounded-md bg-muted/50 p-2">
-                  <p className="text-muted-foreground">Mes anterior</p>
-                  <p className="font-semibold tabular-nums" data-mes-anterior>
-                    {e.mes === 0 ? "— (primer mes)" : pesosClienteEspecial(compradoEnMes(c, e.mes - 1))}
-                  </p>
-                </div>
-              </div>
-              <p className="mt-2 text-[11px] text-muted-foreground">
-                Alta {fechaCortaMX(Date.parse(c.altaISO))} en {nombreSucursal(c.sucursalAlta)}
-              </p>
+                <p className="mt-2 text-sm">
+                  <Semaforo s={e.semaforo} />
+                </p>
+                <p className="text-xs text-muted-foreground tabular-nums">
+                  {textoPromedio(e)} · total {pesosClienteEspecial(e.cliente.totalCentavos ?? 0)}{" "}
+                  en {e.cliente.numCompras ?? 0}{" "}
+                  {e.cliente.numCompras === 1 ? "compra" : "compras"}
+                </p>
+              </Link>
             </li>
           ))}
         </ul>
       )}
     </div>
+  );
+}
+
+/** «De valor: más de $3,000 cada 25 días», con la cifra editable. */
+function MinimoValor({ actual }: { actual: number }) {
+  const { negocioId } = useNegocio();
+  const [texto, setTexto] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function guardar(e: FormEvent) {
+    e.preventDefault();
+    if (!negocioId || texto === null) return;
+    const n = Number(texto);
+    if (!texto.trim() || !Number.isFinite(n) || n <= 0) {
+      setError("Escribe una cantidad mayor que 0");
+      return;
+    }
+    setError(null);
+    try {
+      await guardarMinimoValor(negocioId, n);
+      setTexto(null);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+
+  if (texto === null) {
+    return (
+      <p className="text-sm" data-minimo-valor>
+        De valor: compra más de{" "}
+        <span className="font-semibold">{pesosClienteEspecial(actual * 100)}</span> cada 25 días
+        en promedio.{" "}
+        <button
+          type="button"
+          className="text-primary underline-offset-2 hover:underline"
+          onClick={() => setTexto(String(actual))}
+        >
+          Cambiar
+        </button>
+      </p>
+    );
+  }
+  return (
+    <form onSubmit={guardar} noValidate className="flex flex-wrap items-center gap-2 text-sm">
+      <label htmlFor="minimo-valor">De valor: más de $</label>
+      <Input
+        id="minimo-valor"
+        type="number"
+        inputMode="decimal"
+        min="1"
+        value={texto}
+        onChange={(e) => setTexto(e.target.value)}
+        className="h-9 w-28"
+        autoFocus
+      />
+      cada 25 días
+      <Button type="submit" size="sm">
+        Guardar
+      </Button>
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        onClick={() => {
+          setTexto(null);
+          setError(null);
+        }}
+      >
+        Cancelar
+      </Button>
+      {error && (
+        <span className="text-destructive" role="alert">
+          {error}
+        </span>
+      )}
+    </form>
   );
 }

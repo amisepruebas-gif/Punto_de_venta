@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -573,13 +574,13 @@ function VentaCard({
         </div>
       )}
       {venta.clienteEspecial && (
-        <div
-          className="border-b bg-emerald-50 px-3 py-1 text-[11px] font-medium text-emerald-900"
-          data-cliente-especial
+        <Link
+          to={`/clientes-especiales/${venta.clienteEspecial.telefono}`}
+          className="block border-b bg-emerald-50 px-3 py-1 text-[11px] font-medium text-emerald-900 underline-offset-2 hover:underline"
+          data-cliente
         >
-          Cliente especial · {venta.clienteEspecial.nombre}
-          {venta.clienteEspecial.precioEspecial ? " (con precio especial)" : " (sin precio especial)"}
-        </div>
+          Cliente · {venta.clienteEspecial.nombre}
+        </Link>
       )}
 
       <ul className="divide-y">
