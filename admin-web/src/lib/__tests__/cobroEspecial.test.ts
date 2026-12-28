@@ -34,12 +34,11 @@ const LLAVERO: CobroEspecial = {
   creado: 100,
 };
 
-const texto = (over: Partial<Record<"nombre" | "precio" | "menudeo" | "minPz" | "especial", string>> = {}) => ({
+const texto = (over: Partial<Record<"nombre" | "precio" | "menudeo" | "minPz", string>> = {}) => ({
   nombre: "Llavero especial",
   precio: "24",
   menudeo: "30",
   minPz: "3",
-  especial: "",
   ...over,
 });
 
@@ -201,9 +200,9 @@ describe("la línea del carrito", () => {
 
 describe("cotizarCobroEspecial (lo que enseña la caja antes de agregar)", () => {
   it("solo cuentan las piezas de la opción: cuánto cuesta, cuánto ahorra y cuántas faltan", () => {
-    expect(cotizarCobroEspecial(LLAVERO, 1)).toEqual({ precio: 30, menudeo: true, especial: false, total: 30, ahorro: 0, faltan: 2 });
-    expect(cotizarCobroEspecial(LLAVERO, 2)).toEqual({ precio: 30, menudeo: true, especial: false, total: 60, ahorro: 0, faltan: 1 });
-    expect(cotizarCobroEspecial(LLAVERO, 3)).toEqual({ precio: 24, menudeo: false, especial: false, total: 72, ahorro: 18, faltan: 0 });
+    expect(cotizarCobroEspecial(LLAVERO, 1)).toEqual({ precio: 30, menudeo: true, cliente: false, total: 30, ahorro: 0, faltan: 2 });
+    expect(cotizarCobroEspecial(LLAVERO, 2)).toEqual({ precio: 30, menudeo: true, cliente: false, total: 60, ahorro: 0, faltan: 1 });
+    expect(cotizarCobroEspecial(LLAVERO, 3)).toEqual({ precio: 24, menudeo: false, cliente: false, total: 72, ahorro: 18, faltan: 0 });
     expect(cotizarCobroEspecial(LLAVERO, 5)).toMatchObject({ total: 120, ahorro: 30, faltan: 0 });
   });
 

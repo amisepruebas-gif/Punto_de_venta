@@ -223,19 +223,6 @@ export function resolverPrecioMenudeo(
   return n;
 }
 
-/** Precio especial (clientes especiales) de un artículo «Solo mayoreo»: el
- *  número si es válido (mayor que 0 y menor que `precioVenta`); si no,
- *  `null` (la línea se cobra sin precio especial). */
-export function resolverPrecioEspecial(
-  art: Pick<Articulo, "soloMayoreo" | "precioEspecial" | "precioVenta">,
-): number | null {
-  if (!art.soloMayoreo || !art.precioEspecial) return null;
-  const n = Number(art.precioEspecial);
-  const base = Number(art.precioVenta) || 0;
-  if (!Number.isFinite(n) || n <= 0 || !(base > 0) || n >= base) return null;
-  return n;
-}
-
 /** Para avisos en admin: estado del precio menudeo de un artículo. `null`
  *  si no es «Solo mayoreo». */
 export function estadoPrecioMenudeo(
@@ -281,14 +268,11 @@ export type LineaMayoreo = {
    *  especiales (cada opción dice desde cuántas); sin él vale
    *  `PIEZAS_MAYOREO`. */
   menudeoMinPz?: number;
-  /** Precio para clientes especiales del artículo o cobro especial al
-   *  agregarlo (solo si es válido: mayor que 0 y menor que el de mayoreo). */
-  precioEspecial?: number;
-  /** "1" mientras la línea se cobra al precio especial. Lo administra
+  /** "1" mientras la línea se cobra al precio del cliente. Lo administra
    *  `aplicarPreciosCarrito`. */
   especialAply?: string;
-  /** Mientras el precio especial está aplicado: el precio y la promo que la
-   *  línea tenía antes; se restauran al quitar al cliente o bajar de piezas. */
+  /** Mientras el precio del cliente está aplicado: el precio (de mayoreo) y
+   *  la promo que la línea tenía; se restauran al quitar al cliente. */
   especialBase?: { precio: string; descuento?: string };
   aply_3x2?: string;
   desmarcado?: boolean;
@@ -304,7 +288,6 @@ function participa(l: LineaMayoreo): boolean {
     !l.no_registrado &&
     !l.desmarcado &&
     l.menudeoAply === undefined &&
-    l.especialAply === undefined &&
     !(Number(l.aply_3x2) > 0)
   );
 }
@@ -459,17 +442,33 @@ function conMenudeo<T extends LineaMayoreo>(l: T): T {
   } as T;
 }
 
-function aplicaEspecial(l: LineaMayoreo): boolean {
-  return (
-    (Number(l.precioEspecial) || 0) > 0 &&
-    !l.desmarcado &&
-    !l.giftCard &&
-    !l.no_registrado &&
-    !(Number(l.aply_3x2) > 0)
-  );
+// ============================================================
+// Precio del cliente (solo cobros especiales)
+// ============================================================
+//
+// Con un cliente registrado en la venta, cada cobro especial se le cobra a SU
+// precio desde 1 pieza: el que admin le puso en esa opción o, si no le puso
+// ninguno, el de mayoreo. Ver shared/src/clienteEspecial.ts.
+
+/** Precios propios de un cliente: `{ [CobroEspecial.id]: precio }`. */
+export type PreciosCliente = { readonly [cobroEspecialId: string]: number };
+
+/**
+ * Lo que el cliente paga por pieza en un cobro especial: su precio si admin
+ * le puso uno; si no, el de mayoreo. Uno mal guardado, o que quedó más alto
+ * que el de mayoreo porque este bajó, no cuenta.
+ */
+export function precioDeCliente(
+  opcion: { id: string; precio: number },
+  precios: PreciosCliente,
+): number {
+  const p = precios[opcion.id];
+  return typeof p === "number" && Number.isFinite(p) && p > 0 && p < opcion.precio
+    ? p
+    : opcion.precio;
 }
 
-/** Quita el precio especial y devuelve el precio y la promo que tenía la
+/** Quita el precio del cliente y devuelve el precio y la promo que tenía la
  *  línea. Las líneas sin él vuelven intactas (misma instancia). */
 function sinEspecial<T extends LineaMayoreo>(l: T): T {
   if (l.especialAply === undefined && l.especialBase === undefined) return l;
@@ -482,18 +481,13 @@ function sinEspecial<T extends LineaMayoreo>(l: T): T {
   } as T;
 }
 
-/** Cobra la línea al precio especial (sin escalón ni promo, que se guardan en
- *  `especialBase`), solo si sale más barato que lo que costaría sin él. */
-function conEspecial<T extends LineaMayoreo>(l: T): T {
-  const precio = String(l.precioEspecial);
-  if (l.especialAply === "1" && l.precio === precio && l.descuento === undefined) {
-    return l;
-  }
-  const normal = sinMayoreo(sinMenudeo(sinEspecial(l)));
+/** Cobra la línea (ya sin menudeo ni escalón: `normal`) al precio del
+ *  cliente; lo que tenía se guarda en `especialBase`. */
+function conEspecial<T extends LineaMayoreo>(normal: T, precio: number): T {
   const { descuento, ...resto } = normal;
   return {
     ...resto,
-    precio,
+    precio: String(precio),
     especialAply: "1",
     especialBase: {
       precio: normal.precio,
@@ -503,15 +497,16 @@ function conEspecial<T extends LineaMayoreo>(l: T): T {
 }
 
 /**
- * Precios del carrito completo: menudeo, precio especial y escalones. Se
+ * Precios del carrito completo: menudeo, escalones y precio del cliente. Se
  * llama después de CADA cambio de líneas, en lugar de `aplicarEscalones`.
  * Cada artículo (o cobro especial) cuenta solo sus piezas
  * (`piezasDelArticulo`):
  *   - Menos de `PIEZAS_MAYOREO`: sus líneas con precio menudeo se cobran a
  *     ese precio (sin escalón ni promo).
- *   - Desde `PIEZAS_MAYOREO`, con cliente especial activo (`precioEspecial`):
- *     sus líneas con precio especial se cobran a ese precio.
  *   - Si no: precio normal, promo y escalones como siempre.
+ *   - Con un cliente en la venta (`preciosCliente`; `{}` si no tiene precios
+ *     propios), los cobros especiales van a SU precio (`precioDeCliente`)
+ *     desde 1 pieza. Los artículos siguen con las reglas de todos.
  * Las líneas sin precio menudeo (artículos que no son «Solo mayoreo», no
  * registradas, regalo) se cobran como siempre. Las líneas que no cambian se
  * devuelven con la misma instancia.
@@ -521,12 +516,10 @@ function conEspecial<T extends LineaMayoreo>(l: T): T {
  */
 export function aplicarPreciosCarrito<T extends LineaMayoreo>(
   items: T[],
-  opciones: { precioEspecial?: boolean } = {},
+  opciones: { preciosCliente?: PreciosCliente | null } = {},
 ): T[] {
   const porGrupo = piezasPorGrupo(items);
-  // Primero sin precio especial: menudeo o precio normal, y escalones. Así
-  // todas las líneas (también las que luego toman el especial) suman piezas
-  // a su grupo de escalones.
+  // Primero como a cualquiera: menudeo o precio normal, y escalones.
   const normales = aplicarEscalones(
     items.map((l) => {
       const piezas = piezasEnGrupo(porGrupo, l);
@@ -535,25 +528,28 @@ export function aplicarPreciosCarrito<T extends LineaMayoreo>(
         : sinEspecial(sinMenudeo(l));
     }),
   );
-  if (!opciones.precioEspecial) return normales;
-  // Con cliente especial activo y desde las piezas del mayoreo, el especial
-  // solo donde sale más barato que lo que costaría sin él (escalón o promo
-  // incluidos): nunca paga más que un cliente normal.
+  const precios = opciones.preciosCliente;
+  if (!precios) return normales;
+  // El precio del cliente, solo donde sale más barato que el de cualquiera
+  // con esas piezas: nunca paga más que un cliente normal.
   return normales.map((l, i) => {
-    if (!(piezasEnGrupo(porGrupo, l) >= piezasParaMayoreo(l)) || !aplicaEspecial(l)) {
-      return l;
-    }
+    if (!l.cobroEspecialId || l.desmarcado) return l;
+    const normal = sinMenudeo(l);
+    const precio = precioDeCliente(
+      { id: l.cobroEspecialId, precio: Number(normal.precio) || 0 },
+      precios,
+    );
     const cobrado = Number(l.descuento) || Number(l.precio) || 0;
-    if (!(Number(l.precioEspecial) < cobrado)) return l;
+    if (!(precio > 0 && precio < cobrado)) return l;
     const antes = items[i];
     if (
       antes.especialAply === "1" &&
-      antes.precio === String(l.precioEspecial) &&
+      antes.precio === String(precio) &&
       antes.descuento === undefined
     ) {
       return antes;
     }
-    return conEspecial(l);
+    return conEspecial(normal, precio);
   });
 }
 

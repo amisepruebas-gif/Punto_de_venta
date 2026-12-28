@@ -73,10 +73,10 @@ export const COL_QR_MAYOREO = `qr_mayoreo${SUFFIX}`;
 export const COL_CASHBACK_SESIONES = `cashback_sesiones${SUFFIX}`;
 export const COL_CASHBACK_INTENTOS = `cashback_intentos${SUFFIX}`;
 
-// Clientes con precio especial (cajas de mayoreo; aparte del cashback) — ver
+// Clientes de la caja de mayoreo (aparte del cashback) — ver
 // shared/src/clienteEspecial.ts. Scope por negocio.
-/** Clientes por teléfono (id = 10 dígitos). Solo los escribe el servidor;
- *  los leen admin y las cajas de mayoreo. */
+/** Clientes por celular (id = 10 dígitos). Los crea el servidor y admin les
+ *  pone sus precios; los leen admin y las cajas de mayoreo. */
 export const COL_CLIENTES_ESPECIALES = `clientes_especiales${SUFFIX}`;
 /** Ventas ya sumadas a un cliente (sub-colección, id = ventaId). */
 export const COL_COMPRAS_CLIENTE_ESPECIAL = "compras";
@@ -126,6 +126,9 @@ export const DOC_PRECIOS_MAYOREO = "_preciosMayoreo";
  *  rápidas con alias y dos precios, sin artículo ni existencias. Solo admin
  *  lo escribe (regla dedicada). */
 export const DOC_COBROS_ESPECIALES = "_cobrosEspeciales";
+/** Ajustes de los clientes de mayoreo (`ConfigClientesEspeciales`). Solo
+ *  admin lo escribe (regla dedicada). */
+export const DOC_CLIENTES_ESPECIALES = "_clientesEspeciales";
 
 // Storage paths
 export const STORAGE_MEDIA_ARTICULOS = `media${SUFFIX}/articulos`;
@@ -212,6 +215,10 @@ export const paths = {
   clienteEspecial: (nid: string, tel: string) =>
     `${COL_NEGOCIOS}/${nid}/${COL_CLIENTES_ESPECIALES}/${tel}`,
   clientesEspecialesCol: (nid: string) => `${COL_NEGOCIOS}/${nid}/${COL_CLIENTES_ESPECIALES}`,
+  comprasClienteEspecialCol: (nid: string, tel: string) =>
+    `${COL_NEGOCIOS}/${nid}/${COL_CLIENTES_ESPECIALES}/${tel}/${COL_COMPRAS_CLIENTE_ESPECIAL}`,
+  configClientesEspeciales: (nid: string) =>
+    `${COL_NEGOCIOS}/${nid}/${COL_DATOS}/${DOC_CLIENTES_ESPECIALES}`,
   movimientosCashback: (nid: string, tel: string) =>
     `${COL_NEGOCIOS}/${nid}/${COL_CLIENTES_MAYOREO}/${tel}/${COL_MOVIMIENTOS_CASHBACK}`,
   zonasPrecioCol: (nid: string) => `${COL_NEGOCIOS}/${nid}/${COL_ZONAS_PRECIO}`,

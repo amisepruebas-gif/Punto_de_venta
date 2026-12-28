@@ -429,11 +429,6 @@ export type Articulo = {
    *  mayor que `precioVenta` (ver `validarPrecioMenudeo`). Es de cada
    *  artículo: la zona de precios no lo toca. */
   precioMenudeo?: string;
-  /** Solo con `soloMayoreo`: precio para clientes especiales activos desde
-   *  `PIEZAS_MAYOREO` piezas del artículo, en lugar de `precioVenta`. Menor que
-   *  `precioVenta`. Con `heredaPrecio` es copia del de su subcategoría o
-   *  categoría, igual que los otros dos. Sin él no hay precio especial. */
-  precioEspecial?: string;
   /** Solo con `soloMayoreo`. `true` → `precioVenta` y `precioMenudeo` son
    *  copia viva del precio de su subcategoría o de su categoría
    *  (`PreciosMayoreo`, ver `resolverPrecioMayoreo`); las mantienen las
@@ -521,9 +516,9 @@ export type VentaArticulo = {
    *  `PIEZAS_MAYOREO` piezas de su artículo en una caja de mayoreo). El
    *  precio cobrado va en `precio`. */
   menudeoAply?: string;
-  /** "1" cuando la línea se cobró al precio especial del cliente
-   *  (`PIEZAS_MAYOREO` piezas o más de su artículo, con cliente especial
-   *  activo). El precio cobrado va en `precio`. */
+  /** "1" cuando la línea se cobró al precio del cliente (`Venta.
+   *  clienteEspecial`), más barato que el de cualquiera con esas piezas. El
+   *  precio cobrado va en `precio`. */
   especialAply?: string;
   /** Id del cobro especial (`CobroEspecial.id`) cuando la línea salió de una
    *  opción rápida de la caja de mayoreo: no es un artículo (usa id
@@ -609,9 +604,11 @@ export type Venta = {
   /** Cuenta de cashback de mayoreo ligada a la venta. El disparador
    *  `acreditarCashbackMayoreo` acredita lo ganado al subir la venta. */
   cashbackMayoreo?: CashbackMayoreoVenta;
-  /** Cliente con precio especial de la venta (cajas de mayoreo). El
-   *  disparador `acumularCompraClienteEspecial` suma `montoCobro` a su mes.
-   *  Ver shared/src/clienteEspecial.ts. */
+  /** Cliente de la venta (cajas de mayoreo). Los disparadores
+   *  `acumularCompraClienteEspecial` (al subir la venta) y
+   *  `ligarClienteDeVenta` (si la caja lo agrega después, en la invitación al
+   *  grupo) suman la compra a su historial; si no estaba registrado, lo
+   *  registran. Ver shared/src/clienteEspecial.ts. */
   clienteEspecial?: ClienteEspecialVenta;
 };
 
@@ -1117,9 +1114,6 @@ export type PrecioMayoreoNivel = {
    *  `precioMenudeo`).
    *  Mayor que `precio`. */
   menudeo: number;
-  /** Precio para clientes especiales activos (va a `precioEspecial`).
-   *  Opcional y menor que `precio`. */
-  especial?: number;
 };
 
 /**
@@ -1150,9 +1144,6 @@ export type CobroEspecial = {
   /** Piezas de esta opción (solo las suyas) desde las que se cobra
    *  `precio`. */
   minPz: number;
-  /** Precio por pieza para clientes especiales activos, desde `minPz`
-   *  piezas. Opcional y menor que `precio`. */
-  especial?: number;
   /** Las apagadas no salen en la caja. */
   activo: boolean;
   /** Milisegundos de cuando se creó: ordena la lista. */
@@ -1164,11 +1155,12 @@ export type CobrosEspeciales = {
   opciones?: { [id: string]: CobroEspecial };
 };
 
-// ---------- Mayoreo: clientes con precio especial ----------
+// ---------- Mayoreo: clientes de la caja ----------
 /**
  * `negocios/{nid}/clientes_especiales_web_new_version/{telefono10}`. Aparte
- * del cashback. Solo lo escribe el servidor; lo leen admin y las cajas de
- * mayoreo (para reconocerlo sin internet). Ver shared/src/clienteEspecial.ts.
+ * del cashback. Lo crea y le suma sus compras el servidor; admin solo cambia
+ * `nombre`, `precios` y `grupoISO`. Lo leen admin y las cajas de mayoreo (para
+ * reconocerlo sin internet). Ver shared/src/clienteEspecial.ts.
  */
 export type ClienteEspecial = {
   telefono: string;
@@ -1176,24 +1168,53 @@ export type ClienteEspecial = {
   /** Tarjeta física ligada (EAN-13), si tiene. Una tarjeta es de un solo
    *  sistema: nunca también del cashback de mayoreo. */
   tarjeta?: string;
-  /** Inicio (00:00 de México) del día del registro: de ahí se cuentan sus
-   *  meses (del 15 al 14). */
+  /** Cuándo se registró (o la compra con la que se registró). */
   altaISO: string;
   sucursalAlta: string;
   nodoAlta?: string;
-  /** Lo comprado en cada mes, en centavos. Llave = número de mes desde el
-   *  alta ("0" = el primero). Lo suma el servidor al subir cada venta. */
-  comprasPorMes?: { [mes: string]: number };
+  /** SU precio por pieza en cada cobro especial (llave = `CobroEspecial.id`),
+   *  desde 1 pieza. Solo los que admin cambió: donde falta, paga el de
+   *  mayoreo. */
+  precios?: { [cobroEspecialId: string]: number };
+  /** Cuándo admin marcó que ya está en el grupo de WhatsApp. Sin él sale en
+   *  «Clientes nuevos». */
+  grupoISO?: string;
+  /** Todo lo que ha comprado desde que se registró, en centavos. */
+  totalCentavos?: number;
+  numCompras?: number;
+  /** Lo comprado cada día ("2026-12-28", México), en centavos. Solo los días
+   *  que hacen falta para el promedio; el historial completo está en
+   *  `compras`. */
+  porDia?: { [dia: string]: number };
   ultimaCompraISO?: string;
 };
 
-/** Lo que la venta lleva del cliente especial. */
+/** Una venta sumada al historial de un cliente (`compras/{ventaId}`). Solo la
+ *  escribe el servidor; la lee admin. */
+export type CompraClienteEspecial = {
+  ventaId: string;
+  fechaISO: string;
+  centavos: number;
+  sucursalId: string;
+  numeroDeVenta: string;
+  articulos: Array<{
+    nombre: string;
+    cantidad: number;
+    centavos: number;
+    cobroEspecialId?: string;
+  }>;
+};
+
+/** Lo que la venta lleva del cliente. */
 export type ClienteEspecialVenta = {
   telefono: string;
   nombre: string;
-  /** Si el cliente tenía precio especial al cobrar (aunque ninguna línea lo
-   *  usara, p. ej. con menos de `PIEZAS_MAYOREO` piezas de cada artículo). */
-  precioEspecial: boolean;
+};
+
+/** `datos_web_new_version/_clientesEspeciales` (solo admin lo escribe). */
+export type ConfigClientesEspeciales = {
+  /** «De valor»: el que compra más de esto cada 25 días en promedio. */
+  valorPesos: number;
 };
 
 export type DireccionMovimientoExistencias = "bodega_a_tienda" | "tienda_a_bodega";

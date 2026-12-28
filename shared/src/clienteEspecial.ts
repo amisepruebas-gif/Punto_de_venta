@@ -1,29 +1,36 @@
 // ============================================================
-// Clientes con precio especial — cajas de mayoreo (aparte del cashback)
+// Clientes de la caja de mayoreo — historial, precios y avisos
 // ============================================================
 //
-// Un cliente se registra en la caja de mayoreo (teléfono, nombre y tarjeta
-// opcional). Sus meses se cuentan desde el día del registro (del 15 al 14,
-// en hora de México):
-//   - El primer mes (mes 0) tiene precio especial.
-//   - Desde el segundo, lo tiene si el mes anterior compró $1,000 o más. Si
-//     no llega, el mes siguiente va sin precio especial; si en ese mes sí
-//     llega, lo recupera el mes que sigue.
-// Cuenta el total cobrado (`montoCobro`) de cada venta donde se identificó,
-// en el mes de la fecha de la venta. Lo suma el servidor
-// (`acumularCompraClienteEspecial`).
+// Un cliente se identifica con su celular (10 dígitos). La tarjeta de código
+// de barras es opcional y solo sirve para encontrarlo: no es del cashback.
+//   - Precio: en cada cobro especial paga SU precio desde 1 pieza. Se lo pone
+//     admin opción por opción; donde no le puso, es el de mayoreo
+//     (`precioDeCliente` y `aplicarPreciosCarrito` en mayoreo.ts).
+//   - Compras: el servidor suma el total cobrado (`montoCobro`) de cada venta
+//     donde se identificó: a su total de siempre, a su día y a su historial.
+//   - Semáforo: los días que lleva sin comprar.
+//   - Valor: cuánto compra en promedio cada 25 días. Se usa una media móvil
+//     (sus últimos 75 días, o desde que se registró si es más nuevo) para que
+//     una sola compra grande o una semana floja no lo cambie todo. Se calcula
+//     al verlo, con la fecha de hoy: no hay nada que recalcular de noche.
+//   - Grupo: sale en «Clientes nuevos» hasta que admin marca que ya está en
+//     el grupo de WhatsApp.
 //
-// La lógica del servidor (functions/lib/clienteEspecial.js) es una copia a
-// mano de la de aquí: si cambias una, cambia la otra. Tests en
-// admin-web/src/lib/__tests__/clienteEspecial.test.ts.
+// El servidor (functions/lib/clienteEspecial.js) tiene copia a mano del día de
+// México y de la validación del registro: si cambias una, cambia la otra.
+// Tests en admin-web/src/lib/__tests__/clienteEspecial.test.ts.
 // Puro: sin Firestore ni React.
 
-import { normalizarTelefono10, sumarVigencia } from "./cashbackMayoreo";
+import { normalizarTelefono10 } from "./cashbackMayoreo";
 import { ean13Ok } from "./puntos";
-import type { ClienteEspecial } from "./schema";
+import type {
+  ClienteEspecial,
+  CobroEspecial,
+  ConfigClientesEspeciales,
+  Venta,
+} from "./schema";
 
-/** $1,000 al mes, en centavos, para conservar el precio especial. */
-export const MINIMO_MES_CLIENTE_ESPECIAL_CENTAVOS = 100_000;
 export const MAX_NOMBRE_CLIENTE_ESPECIAL = 60;
 
 // Hora de México: UTC−6 fija desde 2022 (igual que el cashback de mayoreo).
@@ -31,74 +38,24 @@ const OFFSET_MX_MS = 6 * 60 * 60 * 1000;
 const DIA_MS = 86_400_000;
 const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 
+/** Número de día en México (para restar días sin horas de por medio). */
+function numeroDia(ms: number): number {
+  return Math.floor((ms - OFFSET_MX_MS) / DIA_MS);
+}
+
 /** 00:00 (México) del día de `ms`. */
 export function inicioDiaMX(ms: number): number {
-  return Math.floor((ms - OFFSET_MX_MS) / DIA_MS) * DIA_MS + OFFSET_MX_MS;
+  return numeroDia(ms) * DIA_MS + OFFSET_MX_MS;
 }
 
-/** Inicio del mes `k` del cliente (k = 0 es el del registro). Un alta el 31
- *  cuenta el mes siguiente desde el último día de los meses cortos. */
-export function inicioMesCliente(altaMs: number, k: number): number {
-  return sumarVigencia(altaMs, { cantidad: k, unidad: "meses" });
+/** "2026-12-28": el día de `ms` en México. Llave de `porDia`. */
+export function diaMX(ms: number): string {
+  return new Date(ms - OFFSET_MX_MS).toISOString().slice(0, 10);
 }
 
-/** Número de mes del cliente en el que cae `ms` (0 si es antes del alta). */
-export function mesDelCliente(altaMs: number, ms: number): number {
-  if (!(ms >= altaMs)) return 0;
-  const a = new Date(altaMs - OFFSET_MX_MS);
-  const f = new Date(ms - OFFSET_MX_MS);
-  let k = Math.max(
-    0,
-    (f.getUTCFullYear() - a.getUTCFullYear()) * 12 + (f.getUTCMonth() - a.getUTCMonth()),
-  );
-  while (k > 0 && inicioMesCliente(altaMs, k) > ms) k--;
-  while (inicioMesCliente(altaMs, k + 1) <= ms) k++;
-  return k;
-}
-
-/** Lo comprado en el mes `mes`, en centavos. */
-export function compradoEnMes(
-  c: Pick<ClienteEspecial, "comprasPorMes">,
-  mes: number,
-): number {
-  const v = c.comprasPorMes?.[String(mes)];
-  return typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
-}
-
-export type EstadoClienteEspecial = {
-  /** Mes en curso (0 = el del registro). */
-  mes: number;
-  inicioMs: number;
-  /** Inicio del mes siguiente: el mes en curso acaba un día antes. */
-  finMs: number;
-  /** Lo comprado este mes, en centavos. */
-  compradoCentavos: number;
-  /** Lo comprado el mes anterior; null en el primer mes. */
-  compradoAnteriorCentavos: number | null;
-  /** Tiene precio especial este mes. */
-  activo: boolean;
-  /** Lo que le falta este mes para llegar a $1,000 (0 si ya llegó). */
-  faltaCentavos: number;
-};
-
-export function estadoClienteEspecial(
-  c: Pick<ClienteEspecial, "altaISO" | "comprasPorMes">,
-  ahoraMs: number,
-): EstadoClienteEspecial {
-  const alta = Date.parse(c.altaISO);
-  const altaMs = Number.isFinite(alta) ? alta : ahoraMs;
-  const mes = mesDelCliente(altaMs, ahoraMs);
-  const comprado = compradoEnMes(c, mes);
-  const anterior = mes > 0 ? compradoEnMes(c, mes - 1) : null;
-  return {
-    mes,
-    inicioMs: inicioMesCliente(altaMs, mes),
-    finMs: inicioMesCliente(altaMs, mes + 1),
-    compradoCentavos: comprado,
-    compradoAnteriorCentavos: anterior,
-    activo: anterior === null || anterior >= MINIMO_MES_CLIENTE_ESPECIAL_CENTAVOS,
-    faltaCentavos: Math.max(0, MINIMO_MES_CLIENTE_ESPECIAL_CENTAVOS - comprado),
-  };
+/** 00:00 (México) del día "2026-12-28"; NaN si no es una fecha. */
+export function msDeDiaMX(dia: string): number {
+  return Date.parse(`${dia}T00:00:00Z`) + OFFSET_MX_MS;
 }
 
 /** Centavos → "$1,250" (o "$1,250.50"). */
@@ -109,27 +66,204 @@ export function pesosClienteEspecial(centavos: number): string {
   return Number.isInteger(n) ? `$${miles}` : `$${miles}.${(n - entero).toFixed(2).slice(2)}`;
 }
 
-/** "14 dic" (hora de México). */
-export function fechaCortaMX(ms: number): string {
+/** "14 dic", o "14 dic 2025" si no es de este año (hora de México). */
+export function fechaCortaMX(ms: number, ahoraMs: number = Date.now()): string {
   const local = new Date(ms - OFFSET_MX_MS);
-  return `${local.getUTCDate()} ${MESES[local.getUTCMonth()]}`;
+  const corta = `${local.getUTCDate()} ${MESES[local.getUTCMonth()]}`;
+  const anio = local.getUTCFullYear();
+  return anio === new Date(ahoraMs - OFFSET_MX_MS).getUTCFullYear() ? corta : `${corta} ${anio}`;
 }
 
-/** Lo que la caja y admin dicen del cliente este mes. */
-export function textoEstadoClienteEspecial(e: EstadoClienteEspecial): string {
-  const meta = pesosClienteEspecial(MINIMO_MES_CLIENTE_ESPECIAL_CENTAVOS);
-  const llego = e.compradoCentavos >= MINIMO_MES_CLIENTE_ESPECIAL_CENTAVOS;
-  const comprado = pesosClienteEspecial(e.compradoCentavos);
-  const siguiente = fechaCortaMX(e.finMs);
-  if (e.activo) {
-    const hasta = `Precio especial hasta el ${fechaCortaMX(e.finMs - 1)}`;
-    return llego
-      ? `${hasta} · ya compró ${comprado}: lo conserva el mes que sigue`
-      : `${hasta} · lleva ${comprado} de ${meta}`;
+/** "5512345678" → "55 1234 5678". */
+export function telefonoLegible(tel: string): string {
+  return /^\d{10}$/.test(tel) ? `${tel.slice(0, 2)} ${tel.slice(2, 6)} ${tel.slice(6)}` : tel;
+}
+
+// ---------- Semáforo ----------
+
+export type ColorSemaforo = "verde" | "amarillo" | "naranja" | "rojo";
+
+/** Días sin comprar desde los que cambia el color. */
+export const DIAS_SEMAFORO = { amarillo: 10, naranja: 15, rojo: 25 } as const;
+
+export type SemaforoCliente = {
+  color: ColorSemaforo;
+  /** Días desde su última compra (desde que se registró, si no ha comprado). */
+  dias: number;
+  /** Ya compró alguna vez. */
+  compro: boolean;
+};
+
+export function semaforoCliente(
+  c: Pick<ClienteEspecial, "altaISO" | "ultimaCompraISO">,
+  ahoraMs: number,
+): SemaforoCliente {
+  const compro = !!c.ultimaCompraISO;
+  const desde = Date.parse(c.ultimaCompraISO ?? c.altaISO);
+  const dias = Number.isFinite(desde) ? Math.max(0, numeroDia(ahoraMs) - numeroDia(desde)) : 0;
+  const color =
+    dias >= DIAS_SEMAFORO.rojo
+      ? "rojo"
+      : dias >= DIAS_SEMAFORO.naranja
+        ? "naranja"
+        : dias >= DIAS_SEMAFORO.amarillo
+          ? "amarillo"
+          : "verde";
+  return { color, dias, compro };
+}
+
+/** «Compró hoy», «12 días sin venir», «Sin compras (12 días registrado)». */
+export function textoSemaforo(s: SemaforoCliente): string {
+  const dias = `${s.dias} ${s.dias === 1 ? "día" : "días"}`;
+  if (!s.compro) return s.dias === 0 ? "Se registró hoy" : `Sin compras (${dias} registrado)`;
+  return s.dias === 0 ? "Compró hoy" : `${dias} sin venir`;
+}
+
+// ---------- Cliente de valor ----------
+
+/** Cada cuántos días se mide lo que compra. */
+export const DIAS_PERIODO_CLIENTE = 25;
+/** Días que promedia: tres periodos. */
+export const DIAS_PROMEDIO_CLIENTE = 75;
+/** Si admin no ha puesto otra cifra: de valor es más de $3,000 cada 25 días. */
+export const VALOR_CLIENTE_PESOS = 3000;
+
+/** Lo que admin puso como mínimo para «de valor», en pesos. */
+export function valorMinimoCliente(
+  config: Partial<ConfigClientesEspeciales> | null | undefined,
+): number {
+  const v = config?.valorPesos;
+  return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : VALOR_CLIENTE_PESOS;
+}
+
+export type ValorCliente = {
+  /** Lo que compra en promedio cada 25 días, en centavos. */
+  promedioCentavos: number;
+  /** Compra más del mínimo. */
+  deValor: boolean;
+  /** Ya no llega al mínimo, pero hace 25 días o menos sí llegaba. */
+  dejoDeSerlo: boolean;
+};
+
+export function valorCliente(
+  c: Pick<ClienteEspecial, "altaISO" | "porDia">,
+  ahoraMs: number,
+  minimoPesos: number,
+): ValorCliente {
+  const hoy = numeroDia(ahoraMs);
+  const alta = Date.parse(c.altaISO);
+  const diaAlta = Number.isFinite(alta) ? numeroDia(alta) : hoy;
+  const compras = Object.entries(c.porDia ?? {}).map(
+    ([dia, centavos]) => [numeroDia(msDeDiaMX(dia)), Number(centavos) || 0] as const,
+  );
+  const promedioAl = (dia: number): number => {
+    if (dia < diaAlta) return 0;
+    // Un cliente nuevo se mide desde que se registró, pero nunca contra menos
+    // de un periodo: $900 en su primer día no son $22,500 cada 25 días.
+    const dias = Math.min(
+      DIAS_PROMEDIO_CLIENTE,
+      Math.max(DIAS_PERIODO_CLIENTE, dia - diaAlta + 1),
+    );
+    let suma = 0;
+    for (const [d, centavos] of compras) {
+      if (d <= dia && d > dia - DIAS_PROMEDIO_CLIENTE) suma += centavos;
+    }
+    return Math.round((suma * DIAS_PERIODO_CLIENTE) / dias);
+  };
+  const minimo = minimoPesos * 100;
+  const promedioCentavos = promedioAl(hoy);
+  const deValor = promedioCentavos > minimo;
+  let dejoDeSerlo = false;
+  for (let d = 1; !deValor && !dejoDeSerlo && d <= DIAS_PERIODO_CLIENTE; d++) {
+    dejoDeSerlo = promedioAl(hoy - d) > minimo;
   }
-  if (llego) return `Sin precio especial este mes · ya compró ${comprado}: lo recupera el ${siguiente}`;
-  const anterior = pesosClienteEspecial(e.compradoAnteriorCentavos ?? 0);
-  return `Sin precio especial: el mes pasado compró ${anterior} de ${meta} · si este mes llega a ${meta}, lo recupera el ${siguiente}`;
+  return { promedioCentavos, deValor, dejoDeSerlo };
+}
+
+// ---------- Avisos para admin ----------
+
+export type EstadoCliente = {
+  cliente: ClienteEspecial;
+  semaforo: SemaforoCliente;
+  valor: ValorCliente;
+};
+
+export function estadoCliente(
+  cliente: ClienteEspecial,
+  ahoraMs: number,
+  minimoPesos: number,
+): EstadoCliente {
+  return {
+    cliente,
+    semaforo: semaforoCliente(cliente, ahoraMs),
+    valor: valorCliente(cliente, ahoraMs, minimoPesos),
+  };
+}
+
+/**
+ * De quién hay que avisar: los que dejan de venir (amarillo, naranja o rojo) y
+ * los que dejaron de ser de valor. Primero los de valor (o que lo eran), luego
+ * los que más compran; los que se fueron hace mucho quedan al final.
+ */
+export function avisosDeClientes(estados: readonly EstadoCliente[]): EstadoCliente[] {
+  const importante = (e: EstadoCliente) => (e.valor.deValor || e.valor.dejoDeSerlo ? 0 : 1);
+  return estados
+    .filter((e) => e.semaforo.color !== "verde" || e.valor.dejoDeSerlo)
+    .sort(
+      (a, b) =>
+        importante(a) - importante(b) ||
+        b.valor.promedioCentavos - a.valor.promedioCentavos ||
+        a.semaforo.dias - b.semaforo.dias ||
+        a.cliente.nombre.localeCompare(b.cliente.nombre, "es"),
+    );
+}
+
+/** Los que faltan de meter al grupo de WhatsApp; el más nuevo primero. */
+export function clientesNuevos(clientes: readonly ClienteEspecial[]): ClienteEspecial[] {
+  return clientes
+    .filter((c) => !c.grupoISO)
+    .sort((a, b) => (a.altaISO < b.altaISO ? 1 : a.altaISO > b.altaISO ? -1 : 0));
+}
+
+// ---------- Invitación al terminar la venta ----------
+
+/** Una venta de más de esto sin cliente: se le invita al grupo. */
+export const MINIMO_INVITACION_PESOS = 700;
+
+export function tocaInvitar(v: Pick<Venta, "montoCobro" | "clienteEspecial">): boolean {
+  return !v.clienteEspecial && Number(v.montoCobro) > MINIMO_INVITACION_PESOS;
+}
+
+// ---------- Precio por cliente (captura de admin) ----------
+
+/** A centavos cerrados: nadie cobra $19.555. */
+const aCentavos = (pesos: number): number => Math.round(pesos * 100) / 100;
+
+/** Qué está mal en el precio que admin escribe para un cliente, o null. Vacío
+ *  o igual al de mayoreo = sin precio propio. */
+export function validarPrecioCliente(
+  texto: string,
+  o: Pick<CobroEspecial, "nombre" | "precio">,
+): string | null {
+  const t = (texto ?? "").trim();
+  if (!t) return null;
+  const n = aCentavos(Number(t));
+  if (!Number.isFinite(n) || n <= 0) return `${o.nombre}: el precio debe ser mayor que 0`;
+  if (n > o.precio) {
+    return `${o.nombre}: su precio ($${n}) no puede ser más alto que el de mayoreo ($${o.precio})`;
+  }
+  return null;
+}
+
+/** El precio propio que se guarda, o null si se queda con el de mayoreo.
+ *  Validar antes con `validarPrecioCliente`. */
+export function precioClienteDeTexto(
+  texto: string,
+  o: Pick<CobroEspecial, "precio">,
+): number | null {
+  const t = (texto ?? "").trim();
+  const n = aCentavos(Number(t));
+  return t && n !== o.precio ? n : null;
 }
 
 // ---------- Registro y búsqueda ----------
@@ -140,31 +274,39 @@ export type RegistroClienteEspecial = {
   tarjeta?: string;
 };
 
-/** Qué está mal en el registro, o null. El teléfono acepta espacios y lada. */
-export function validarRegistroClienteEspecial(r: RegistroClienteEspecial): string | null {
-  const nombre = (r.nombre ?? "").trim();
-  if (!nombre) return "Falta el nombre";
-  if (nombre.length > MAX_NOMBRE_CLIENTE_ESPECIAL) {
+/** Qué está mal en el nombre, o null. */
+export function validarNombreClienteEspecial(nombre: string): string | null {
+  const n = (nombre ?? "").trim();
+  if (!n) return "Falta el nombre";
+  if (n.length > MAX_NOMBRE_CLIENTE_ESPECIAL) {
     return `El nombre no puede pasar de ${MAX_NOMBRE_CLIENTE_ESPECIAL} letras`;
   }
-  const digitos = String(r.telefono ?? "").replace(/\D/g, "");
-  if (digitos.length < 10 || digitos.length > 12 || !normalizarTelefono10(digitos)) {
-    return "El teléfono debe tener 10 números";
-  }
+  return null;
+}
+
+/** El celular en 10 dígitos (acepta espacios y lada), o null. */
+export function celularCliente(texto: string): string | null {
+  const digitos = String(texto ?? "").replace(/\D/g, "");
+  return digitos.length >= 10 && digitos.length <= 12 ? normalizarTelefono10(digitos) : null;
+}
+
+/** Qué está mal en el registro, o null. */
+export function validarRegistroClienteEspecial(r: RegistroClienteEspecial): string | null {
+  const nombre = validarNombreClienteEspecial(r.nombre);
+  if (nombre) return nombre;
+  if (!celularCliente(r.telefono)) return "El celular debe tener 10 números";
   const tarjeta = (r.tarjeta ?? "").trim();
   if (tarjeta && !ean13Ok(tarjeta)) return "La tarjeta no es válida (13 números)";
   return null;
 }
 
-/** El cliente de la lista con esa tarjeta (13 dígitos) o ese teléfono. */
+/** El cliente de la lista con esa tarjeta (13 dígitos) o ese celular. */
 export function buscarClienteEspecial<T extends Pick<ClienteEspecial, "telefono" | "tarjeta">>(
   clientes: readonly T[],
   texto: string,
 ): T | null {
   const t = String(texto ?? "").trim();
   if (/^\d{13}$/.test(t)) return clientes.find((c) => c.tarjeta === t) ?? null;
-  const digitos = t.replace(/\D/g, "");
-  if (digitos.length < 10 || digitos.length > 12) return null;
-  const tel = normalizarTelefono10(digitos);
+  const tel = celularCliente(t);
   return tel ? (clientes.find((c) => c.telefono === tel) ?? null) : null;
 }
