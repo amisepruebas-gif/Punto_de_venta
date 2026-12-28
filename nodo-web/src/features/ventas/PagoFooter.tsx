@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeftRight,
-  BadgePercent,
   Banknote,
   Check,
   Coins,
   CreditCard,
   Gift,
   Split,
+  UserRound,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -39,8 +39,6 @@ import {
   cuentasParaCobrar,
   cuentaAMostrar,
   cuentaDeVenta,
-  estadoClienteEspecial,
-  textoEstadoClienteEspecial,
   DIVISION_VACIA,
   datosDeDivision,
   pesosExactos,
@@ -49,6 +47,7 @@ import {
   type ClienteEspecialVenta,
   type CuentaTransferenciaVenta,
   type MovimientoPago,
+  type PreciosCliente,
   type VentaArticulo,
 } from "@shared";
 
@@ -62,6 +61,9 @@ const BILLETES: Array<{ d: number; src: string }> = [
   { d: 500, src: "/img/billetes/b_500.jpg" },
   { d: 1000, src: "/img/billetes/b_1000.jpg" },
 ];
+
+/** Cliente al que admin no le ha puesto precios: paga el de mayoreo. */
+const SIN_PRECIOS: PreciosCliente = {};
 
 const COMISION_DEFAULT = 0.04; // 4 % — mismo valor hardcoded en Android nodo_1
 
@@ -115,7 +117,7 @@ export type CobrarPayload = {
   datosPagoDividido?: Record<string, unknown>;
   /** Con transferencia: la cuenta que mostraba la caja al cobrar. */
   cuentaTransferencia?: CuentaTransferenciaVenta;
-  /** Cliente con precio especial (cajas de mayoreo). */
+  /** Cliente de la venta (cajas de mayoreo). */
   clienteEspecial?: ClienteEspecialVenta;
   /** Cashback de mayoreo (solo cajas de mayoreo; sin amise): saldo usado en
    *  pesos (ya restado de `montoCobro`) y la cuenta. `qr`/`tarjeta` solo si
@@ -241,17 +243,15 @@ export function PagoFooter({ onCobrar, resetSignal }: Props) {
   // el buscador pueda abrir el modal al escanear un QR o una tarjeta.
   const esMayoreo = !!sucursal?.modoMayoreo;
 
-  // Cliente con precio especial (solo cajas de mayoreo; aparte del cashback):
-  // con él activo, el carrito cobra el precio especial desde las piezas del
-  // mayoreo.
+  // Cliente de la venta (solo cajas de mayoreo; aparte del cashback): con él,
+  // el carrito cobra los cobros especiales a su precio desde 1 pieza.
   useEscucharClientesEspeciales(esMayoreo);
-  const clienteEsp = useClienteDeLaVenta();
-  const estadoEsp =
-    esMayoreo && clienteEsp ? estadoClienteEspecial(clienteEsp, Date.now()) : null;
-  const especialActivo = !!estadoEsp?.activo;
+  const clienteDeLaVenta = useClienteDeLaVenta();
+  const cliente = esMayoreo ? clienteDeLaVenta : null;
+  const preciosCliente = cliente ? (cliente.precios ?? SIN_PRECIOS) : null;
   useEffect(() => {
-    useCarrito.getState().setPrecioEspecial(especialActivo);
-  }, [especialActivo]);
+    useCarrito.getState().setPreciosCliente(preciosCliente);
+  }, [preciosCliente]);
   const cbmCliente = useCashbackMayoreo((s) => s.cliente);
   const cbmUsarCent = useCashbackMayoreo((s) => s.usarCentavos);
   const cbmModalAbierto = useCashbackMayoreo((s) => s.modalAbierto);
@@ -445,14 +445,8 @@ export function PagoFooter({ onCobrar, resetSignal }: Props) {
             ...(regaloId.email ? { regaloEmail: regaloId.email } : {}),
           }
         : {}),
-      ...(esMayoreo && clienteEsp
-        ? {
-            clienteEspecial: {
-              telefono: clienteEsp.telefono,
-              nombre: clienteEsp.nombre,
-              precioEspecial: especialActivo,
-            },
-          }
+      ...(cliente
+        ? { clienteEspecial: { telefono: cliente.telefono, nombre: cliente.nombre } }
         : {}),
       ...(esMayoreo && cbmCliente
         ? {
@@ -716,27 +710,21 @@ export function PagoFooter({ onCobrar, resetSignal }: Props) {
             )}
             {esMayoreo && (
               <BotonLealtad
-                activo={especialActivo}
-                Icono={clienteEsp ? Check : BadgePercent}
-                etiqueta={
-                  clienteEsp
-                    ? `${especialActivo ? "Especial" : "Sin especial"} ${clienteEsp.nombre.split(" ")[0]}`
-                    : "Cliente especial"
-                }
+                activo={!!cliente}
+                Icono={cliente ? Check : UserRound}
+                etiqueta={cliente ? cliente.nombre.split(" ")[0] : "Cliente"}
                 onClick={() => useClienteEspecial.getState().abrir()}
               />
             )}
           </div>
         </div>
-        {esMayoreo && clienteEsp && estadoEsp && (
+        {cliente && (
           <p
-            className={`rounded-[10px] px-3 py-1.5 text-[12.5px] ${
-              especialActivo ? "bg-cobro-suave text-cobro-texto" : "bg-muted text-muted-foreground"
-            }`}
-            data-cliente-especial={especialActivo ? "activo" : "inactivo"}
+            className="rounded-[10px] bg-cobro-suave px-3 py-1.5 text-[12.5px] text-cobro-texto"
+            data-cliente-venta={cliente.telefono}
           >
-            <span className="font-semibold">{clienteEsp.nombre}</span> ·{" "}
-            {textoEstadoClienteEspecial(estadoEsp)}
+            <span className="font-semibold">{cliente.nombre}</span> · su precio desde 1
+            pieza en cobros especiales
           </p>
         )}
 

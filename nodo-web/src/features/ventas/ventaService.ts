@@ -80,8 +80,8 @@ export type NuevaVentaInput = {
   pagoClip?: PagoClip;
   /** Con transferencia: la cuenta del negocio que mostró la caja. */
   cuentaTransferencia?: CuentaTransferenciaVenta;
-  /** Cliente con precio especial (cajas de mayoreo): el servidor suma la
-   *  venta a su mes (`acumularCompraClienteEspecial`). */
+  /** Cliente de la venta (cajas de mayoreo): el servidor la suma a su
+   *  historial (`acumularCompraClienteEspecial`). */
   clienteEspecial?: ClienteEspecialVenta;
   /**
    * false: si la transacción falla, NO caer al modo offline sino lanzar el
@@ -329,7 +329,6 @@ function buildVenta(p: NuevaVentaInput & {
     v.clienteEspecial = {
       telefono: p.clienteEspecial.telefono,
       nombre: p.clienteEspecial.nombre,
-      precioEspecial: p.clienteEspecial.precioEspecial === true,
     };
   }
   if (p.sobreventa) v.sobreventa = true;

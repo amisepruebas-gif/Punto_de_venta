@@ -110,7 +110,7 @@ function CarritoRow({ itemKey }: { itemKey: string }) {
   const precioBase = Number(it.precio) || 0;
   const precioFinal = Number(it.descuento) || precioBase;
   // Mayoreo por artículo: en menudeo dice cuántas piezas le faltan; ya en
-  // mayoreo (o precio especial) tacha el precio menudeo que dejó de cobrar.
+  // mayoreo (o el precio del cliente) tacha el precio menudeo que dejó de cobrar.
   const enMenudeo = !!it.menudeoAply && !desmarcado;
   const faltanMayoreo = Math.max(1, piezasParaMayoreo(it) - piezasArticulo);
   const menudeoTachado =

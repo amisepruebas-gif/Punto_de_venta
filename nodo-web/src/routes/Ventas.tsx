@@ -20,6 +20,7 @@ import { PagoFooter, type CobrarPayload } from "@/features/ventas/PagoFooter";
 import { NoRegistradoModal } from "@/features/ventas/NoRegistradoModal";
 import { CobroEspecialModal } from "@/features/cobrosEspeciales/CobroEspecialModal";
 import { useCobrosEspeciales } from "@/features/cobrosEspeciales/useCobrosEspeciales";
+import { InvitacionGrupoModal } from "@/features/clienteEspecial/InvitacionGrupoModal";
 import { ConfirmarVentaModal } from "@/features/ventas/ConfirmarVentaModal";
 import { ConfirmarSalidaModal } from "@/features/ventas/ConfirmarSalidaModal";
 import { CorteModal } from "@/features/cortes/CorteModal";
@@ -70,7 +71,7 @@ import {
 } from "lucide-react";
 import { useResurtidosPendientesCount } from "@/features/resurtidos/useResurtidosPendientesCount";
 import { useImpresorasSucursal } from "@/features/etiquetas/etiquetasPrecioService";
-import type { Articulo, Venta } from "@shared";
+import { tocaInvitar, type Articulo, type ClienteEspecialVenta, type Venta } from "@shared";
 import { MenuPuntosRegalo } from "@/features/puntos/MenuPuntosRegalo";
 import {
   PreRegistroClienteModal,
@@ -127,6 +128,7 @@ import {
 import { doc, updateDoc } from "firebase/firestore";
 import { db } from "@/firebase/config";
 import { marcarCajaOcupada } from "@/lib/cajaOcupada";
+import { guardadoEnLaTablet } from "@/lib/sinInternet";
 
 /** Pendientes de lealtad de una venta (tarjeta a ligar, regalo a emitir). */
 type PendientesVenta = {
@@ -276,6 +278,14 @@ export function Ventas() {
     marcarCajaOcupada("vinculacion", vinculacionOpen);
     return () => marcarCajaOcupada("vinculacion", false);
   }, [vinculacionOpen]);
+  // Mayoreo: venta grande sin cliente. Al cerrarse «venta realizada» se
+  // invita al cliente al grupo de WhatsApp.
+  const porInvitarRef = useRef<{ venta: Venta; path: string } | null>(null);
+  const [invitacion, setInvitacion] = useState<{ venta: Venta; path: string } | null>(null);
+  useEffect(() => {
+    marcarCajaOcupada("invitacion", !!invitacion);
+    return () => marcarCajaOcupada("invitacion", false);
+  }, [invitacion]);
   // El cliente en espera vence a la hora aunque no haya ventas.
   useEffect(() => {
     const revisar = () => {
@@ -416,6 +426,10 @@ export function Ventas() {
       // El overlay "venta realizada" es transitorio (1.4s) — consumimos el
       // back para que no haga nada mientras se muestra.
       if (overlayShow) return true;
+      if (invitacion) {
+        cerrarInvitacion();
+        return true;
+      }
       // Catchall en la vista principal: en lugar de dejar que el APK cierre
       // la activity, mostramos el popup de confirmación de salida (replica
       // de `pop.preguntar_salir_app` del nodo_1). Solo el botón "Salir" del
@@ -439,6 +453,7 @@ export function Ventas() {
       ticketModalOpen,
       preview,
       overlayShow,
+      invitacion,
       procesando,
       terminal.vista,
       recuperarClip,
@@ -485,6 +500,26 @@ export function Ventas() {
     }
     // Limpiar clientePuntos/descuentoPuntos del footer (no anclar entre ventas).
     setResetPuntosSignal((n) => n + 1);
+  }
+
+  function cerrarInvitacion() {
+    setInvitacion(null);
+    devolverFoco();
+  }
+
+  // El cliente aceptó la invitación: se anota en la venta ya cobrada (también
+  // sin internet) y el servidor lo registra y le suma la compra.
+  async function guardarInvitado(clienteEspecial: ClienteEspecialVenta) {
+    if (!invitacion) return;
+    const ref = doc(db, invitacion.path);
+    await guardadoEnLaTablet(
+      updateDoc(ref, { clienteEspecial }),
+      ref,
+      "Cliente de la venta",
+    );
+    cerrarInvitacion();
+    setToast(`${clienteEspecial.nombre}: datos guardados.`);
+    window.setTimeout(() => setToast(null), 3000);
   }
 
   // Envoltura: enciende el loading durante TODO el proceso (canje + crearVenta +
@@ -840,6 +875,10 @@ export function Ventas() {
       throw e;
     }
     retomadoRef.current = null;
+    porInvitarRef.current =
+      sucursal?.modoMayoreo && tocaInvitar(result.venta)
+        ? { venta: result.venta, path: result.path }
+        : null;
 
     // SNAPSHOT de los pendientes ANTES de limpiar() (que dispara el effect de
     // higiene cart-empty → borra tarjetaPendiente/giftPendiente de forma ASÍNCRONA).
@@ -1618,8 +1657,20 @@ export function Ventas() {
 
       <VentaRealizadaOverlay
         show={overlayShow}
-        onDone={() => setOverlayShow(false)}
+        onDone={() => {
+          setOverlayShow(false);
+          setInvitacion(porInvitarRef.current);
+          porInvitarRef.current = null;
+        }}
       />
+      {invitacion && (
+        <InvitacionGrupoModal
+          key={invitacion.path}
+          venta={invitacion.venta}
+          onGuardar={guardarInvitado}
+          onCerrar={cerrarInvitacion}
+        />
+      )}
 
       <NoRegistradoModal open={noRegOpen} onClose={() => setNoRegOpen(false)} />
       <CobroEspecialModal

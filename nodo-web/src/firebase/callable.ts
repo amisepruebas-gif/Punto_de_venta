@@ -426,7 +426,7 @@ export const fnReponerPinCashbackMayoreo = callable<
   { pin: string }
 >("reponerPinCashbackMayoreo");
 
-// ---------- Clientes con precio especial (cajas de mayoreo) ----------
+// ---------- Clientes de la caja de mayoreo ----------
 export const fnRegistrarClienteEspecial = callable<
   { nombre: string; telefono: string; tarjeta?: string },
   { cliente: ClienteEspecial }

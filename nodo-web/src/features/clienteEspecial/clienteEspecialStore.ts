@@ -7,25 +7,24 @@ import { trackSnapshot } from "@/lib/firestoreStats";
 import { paths, type ClienteEspecial } from "@shared";
 
 /**
- * Clientes con precio especial en la caja de mayoreo. La lista completa se
- * escucha en vivo y Firestore la guarda en la tablet: sin internet se sigue
- * reconociendo al cliente por su tarjeta o su teléfono. El cliente de la
- * venta en curso vive solo en memoria (como el carrito).
+ * Clientes de la caja de mayoreo. La lista completa se escucha en vivo y
+ * Firestore la guarda en la tablet: sin internet se sigue reconociendo al
+ * cliente por su celular o su tarjeta, y se le cobra a su precio. El cliente
+ * de la venta en curso vive solo en memoria (como el carrito).
  */
 type Estado = {
   /** Lista de clientes; null mientras no se ha leído nunca. */
   lista: ClienteEspecial[] | null;
   /** Teléfono del cliente de la venta en curso. */
   telefono: string | null;
-  /** Sus datos por si aún no llega a la lista (recién registrado). */
+  /** Sus datos por si aún no llega a la lista (recién registrado, o sin
+   *  internet: lo registra el servidor al subir la venta). */
   copia: ClienteEspecial | null;
   modalAbierto: boolean;
-  /** Tarjeta o teléfono con que se abrió el modal (p. ej. desde el buscador). */
-  codigoInicial: string | null;
   setLista: (lista: ClienteEspecial[]) => void;
   poner: (cliente: ClienteEspecial) => void;
   quitar: () => void;
-  abrir: (codigo?: string) => void;
+  abrir: () => void;
   cerrar: () => void;
 };
 
@@ -34,16 +33,15 @@ export const useClienteEspecial = create<Estado>()((set) => ({
   telefono: null,
   copia: null,
   modalAbierto: false,
-  codigoInicial: null,
   setLista: (lista) => set({ lista }),
   poner: (cliente) =>
-    set({ telefono: cliente.telefono, copia: cliente, modalAbierto: false, codigoInicial: null }),
+    set({ telefono: cliente.telefono, copia: cliente, modalAbierto: false }),
   quitar: () => set({ telefono: null, copia: null }),
-  abrir: (codigo) => set({ modalAbierto: true, codigoInicial: codigo ?? null }),
-  cerrar: () => set({ modalAbierto: false, codigoInicial: null }),
+  abrir: () => set({ modalAbierto: true }),
+  cerrar: () => set({ modalAbierto: false }),
 }));
 
-/** El cliente de la venta con sus datos más nuevos (lo que compró, su
+/** El cliente de la venta con sus datos más nuevos (sus precios, su
  *  tarjeta), o null. */
 export function useClienteDeLaVenta(): ClienteEspecial | null {
   return useClienteEspecial((s) =>
@@ -65,7 +63,7 @@ export function useEscucharClientesEspeciales(activo: boolean) {
           .getState()
           .setLista(snap.docs.map((d) => d.data() as ClienteEspecial));
       },
-      (err) => console.warn("clientes especiales:", err),
+      (err) => console.warn("clientes de mayoreo:", err),
     );
   }, [negocioId, activo]);
 }

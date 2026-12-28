@@ -219,14 +219,14 @@ export const BuscadorArticulo = forwardRef<BuscadorArticuloHandle, Props>(
     if (!r) {
       const t = texto.trim();
       if (modoMayoreo && /^\d{13}$/.test(t) && ean13Ok(t)) {
-        // Tarjeta de un cliente con precio especial (lista guardada en la
-        // tablet: también sin internet): se pone en la venta. Si no, es del
-        // cashback, como siempre.
-        const especial = useClienteEspecial.getState().lista?.find((c) => c.tarjeta === t);
-        if (especial) {
+        // Tarjeta de un cliente (lista guardada en la tablet: también sin
+        // internet): se pone en la venta. Si no, es del cashback, como
+        // siempre.
+        const cliente = useClienteEspecial.getState().lista?.find((c) => c.tarjeta === t);
+        if (cliente) {
           setQ("");
           setAbierto(false);
-          useClienteEspecial.getState().poner(especial);
+          useClienteEspecial.getState().poner(cliente);
           return true;
         }
         return abrirCashback(t);

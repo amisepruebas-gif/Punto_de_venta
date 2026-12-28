@@ -5,8 +5,8 @@ import { Input } from "@/components/ui/input";
 import { useCarrito } from "@/features/ventas/carritoStore";
 import {
   cotizarCobroEspecial,
-  especialDeCobro,
   llaveCobroEspecial,
+  precioDeCliente,
   type CobroEspecial,
 } from "@shared";
 
@@ -39,8 +39,9 @@ type Cotizacion = ReturnType<typeof cotizarCobroEspecial>;
  * el responsable es quien está en turno.
  *
  * Cada opción es UNA línea del carrito y cuenta SOLO sus piezas para el
- * mayoreo. Si ya está, lo que se pone aquí se SUMA a lo que lleva. Para bajar
- * o quitar, en el carrito con − o deslizando.
+ * mayoreo; con un cliente en la venta va a su precio desde 1 pieza. Si ya
+ * está, lo que se pone aquí se SUMA a lo que lleva. Para bajar o quitar, en el
+ * carrito con − o deslizando.
  *
  * La ventana va arriba de la pantalla y, ya elegida la opción, solo enseña
  * la cantidad y los precios: así el teclado del teléfono o la tablet no tapa
@@ -56,12 +57,13 @@ function Contenido({ onClose, cobros, loading }: Omit<Props, "open">) {
   const items = useCarrito((s) => s.items);
   const enTurno = useCarrito((s) => s.enTurno);
   const sumarCobroEspecial = useCarrito((s) => s.sumarCobroEspecial);
-  // Con cliente especial activo, desde las piezas del mayoreo se cotiza su
-  // precio especial (igual que lo cobra el carrito).
-  const precioEspecial = useCarrito((s) => s.precioEspecialActivo);
+  // Con cliente en la venta se cotiza a su precio (igual que lo cobra el
+  // carrito).
+  const preciosCliente = useCarrito((s) => s.preciosCliente);
   const [elegidoId, setElegidoId] = useState<string | null>(null);
   // Piezas que se SUMAN a la línea. `null` = todavía no la toca: se propone
-  // el mínimo del mayoreo si es nueva, o 1 si ya está en el carrito.
+  // el mínimo del mayoreo si es nueva, o 1 si ya está en el carrito (o si
+  // hay cliente: su precio es desde 1).
   const [cantidad, setCantidad] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   // Tocar fuera mientras se escribe solo cierra el teclado, no la ventana.
@@ -80,7 +82,8 @@ function Contenido({ onClose, cobros, loading }: Omit<Props, "open">) {
         ? cobros[0]!
         : null;
   const yaLleva = elegido ? piezasEnCarrito(elegido.id) : 0;
-  const texto = cantidad ?? (elegido ? String(yaLleva > 0 ? 1 : elegido.minPz) : "");
+  const texto =
+    cantidad ?? (elegido ? String(yaLleva > 0 || preciosCliente ? 1 : elegido.minPz) : "");
   const n = texto.trim() === "" ? NaN : Number(texto);
   // Piezas con las que queda la línea.
   const quedan = yaLleva + n;
@@ -90,9 +93,9 @@ function Contenido({ onClose, cobros, loading }: Omit<Props, "open">) {
   // Se cotiza la línea completa (solo cuentan sus piezas): sumar piezas
   // puede bajar el precio de las que ya llevaba, de menudeo a mayoreo.
   const cotizacion =
-    elegido && cantidadOk ? cotizarCobroEspecial(elegido, quedan, { precioEspecial }) : null;
-  // La opción tiene precio especial y hay cliente especial en la venta.
-  const conEspecial = !!elegido && precioEspecial && especialDeCobro(elegido) !== undefined;
+    elegido && cantidadOk ? cotizarCobroEspecial(elegido, quedan, { preciosCliente }) : null;
+  // Lo que paga el cliente de la venta por esta opción (null sin cliente).
+  const precioCliente = elegido && preciosCliente ? precioDeCliente(elegido, preciosCliente) : null;
 
   function elegir(o: CobroEspecial) {
     setElegidoId(o.id);
@@ -168,7 +171,7 @@ function Contenido({ onClose, cobros, loading }: Omit<Props, "open">) {
           >
             {cobros.map((o) => {
               const lleva = piezasEnCarrito(o.id);
-              const especial = precioEspecial ? especialDeCobro(o) : undefined;
+              const suyo = preciosCliente ? precioDeCliente(o, preciosCliente) : null;
               return (
                 <li key={o.id}>
                   <button
@@ -188,9 +191,9 @@ function Contenido({ onClose, cobros, loading }: Omit<Props, "open">) {
                         <span className="rounded bg-cobro-suave px-1.5 py-0.5 text-cobro-texto">
                           Mayoreo {pesos(o.precio)} desde {o.minPz} pz
                         </span>
-                        {especial !== undefined && (
-                          <span className="rounded bg-cobro-suave px-1.5 py-0.5 text-cobro-texto">
-                            Especial {pesos(especial)}
+                        {suyo !== null && (
+                          <span className="rounded bg-cobro px-1.5 py-0.5 text-white" data-suyo>
+                            Cliente {pesos(suyo)}
                           </span>
                         )}
                       </span>
@@ -282,7 +285,7 @@ function Contenido({ onClose, cobros, loading }: Omit<Props, "open">) {
                 yaLleva={yaLleva}
                 n={n}
                 quedan={quedan}
-                conEspecial={conEspecial}
+                conCliente={precioCliente !== null}
               />
             ) : (
               <p className="text-sm text-destructive" role="alert">
@@ -292,7 +295,7 @@ function Contenido({ onClose, cobros, loading }: Omit<Props, "open">) {
               </p>
             )}
 
-            <Niveles opcion={elegido} cotizacion={cotizacion} conEspecial={conEspecial} />
+            <Niveles opcion={elegido} cotizacion={cotizacion} precioCliente={precioCliente} />
           </div>
         )}
 
@@ -315,42 +318,43 @@ function Contenido({ onClose, cobros, loading }: Omit<Props, "open">) {
 
 /**
  * Los precios de la opción, lado a lado, con el que se cobra marcado: al
- * llegar a las piezas del mayoreo la marca pasa de «Menudeo» a «Mayoreo» (o
- * al precio especial del cliente) y el precio que ya no aplica se tacha.
+ * llegar a las piezas del mayoreo la marca pasa de «Menudeo» a «Mayoreo» y el
+ * precio que ya no aplica se tacha. Con un cliente en la venta, el suyo es el
+ * que se cobra siempre.
  */
 function Niveles({
   opcion,
   cotizacion,
-  conEspecial,
+  precioCliente,
 }: {
   opcion: CobroEspecial;
   cotizacion: Cotizacion | null;
-  conEspecial: boolean;
+  precioCliente: number | null;
 }) {
-  const especial = especialDeCobro(opcion);
+  const conCliente = precioCliente !== null;
   const niveles = [
     {
       clave: "menudeo",
       titulo: "Menudeo",
       precio: opcion.menudeo,
       detalle: opcion.minPz === 2 ? "1 pieza" : `1 a ${opcion.minPz - 1} piezas`,
-      activo: !!cotizacion?.menudeo,
+      activo: !conCliente && !!cotizacion?.menudeo,
     },
     {
       clave: "mayoreo",
       titulo: "Mayoreo",
       precio: opcion.precio,
       detalle: `Desde ${opcion.minPz} piezas`,
-      activo: !!cotizacion && !cotizacion.menudeo && !cotizacion.especial,
+      activo: !conCliente && !!cotizacion && !cotizacion.menudeo,
     },
-    ...(conEspecial && especial !== undefined
+    ...(conCliente
       ? [
           {
-            clave: "especial",
-            titulo: "Especial",
-            precio: especial,
-            detalle: `Cliente, desde ${opcion.minPz}`,
-            activo: !!cotizacion?.especial,
+            clave: "cliente",
+            titulo: "Cliente",
+            precio: precioCliente,
+            detalle: "Desde 1 pieza",
+            activo: !!cotizacion,
           },
         ]
       : []),
@@ -406,16 +410,15 @@ function Resumen({
   yaLleva,
   n,
   quedan,
-  conEspecial,
+  conCliente,
 }: {
   opcion: CobroEspecial;
   cotizacion: Cotizacion;
   yaLleva: number;
   n: number;
   quedan: number;
-  conEspecial: boolean;
+  conCliente: boolean;
 }) {
-  const precioAlLlegar = conEspecial ? (especialDeCobro(opcion) ?? opcion.precio) : opcion.precio;
   return (
     <div
       className={`space-y-1.5 rounded-lg px-3 py-2 transition-colors duration-300 ${
@@ -447,13 +450,13 @@ function Resumen({
           </div>
           <p className="text-[13px] font-semibold text-aviso" data-faltan>
             Faltan {piezasTxt(cotizacion.faltan)} para mayoreo: bajaría a{" "}
-            {pesos(precioAlLlegar)} c/u.
+            {pesos(opcion.precio)} c/u.
           </p>
         </div>
       ) : (
         <p className="flex items-center gap-1.5 text-[13px] font-semibold text-cobro-texto" data-ya-mayoreo>
           <Check className="h-4 w-4 shrink-0" aria-hidden />
-          {cotizacion.especial ? "Precio especial del cliente" : "Ya es mayoreo"}: ahorra{" "}
+          {conCliente ? "Precio del cliente" : "Ya es mayoreo"}: ahorra{" "}
           {pesos(cotizacion.ahorro)} contra menudeo.
         </p>
       )}
