@@ -610,6 +610,9 @@ export type Venta = {
    *  grupo) suman la compra a su historial; si no estaba registrado, lo
    *  registran. Ver shared/src/clienteEspecial.ts. */
   clienteEspecial?: ClienteEspecialVenta;
+  /** Cajas de mayoreo: en esta venta la caja pidió invitar al cliente al
+   *  grupo de WhatsApp (`tocaInvitar`), y qué contestó. */
+  invitacionGrupo?: RespuestaInvitacion;
   /** true si admin corrigió su total (function `corregirVenta`). Sirve para
    *  pedir solo las corregidas de un día. */
   corregida?: boolean;
@@ -617,6 +620,10 @@ export type Venta = {
    *  la caja. Ver shared/src/correccionVenta.ts. */
   correcciones?: CorreccionVenta[];
 };
+
+/** La venta nace "sinContestar" y la caja lo cambia al tocar «Guardar» o «No
+ *  quiso». Se queda así si el vendedor cerró la ventana con «atrás». */
+export type RespuestaInvitacion = "sinContestar" | "noQuiso" | "acepto";
 
 /** Cómo se cobró una venta: lo único que cambia una corrección. */
 export type CobroDeVenta = Pick<Venta, "montoCobro" | "montoPago" | "cambio" | "movimiento"> &

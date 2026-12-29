@@ -19,12 +19,11 @@ import { useClienteEspecial } from "./clienteEspecialStore";
 export function InvitacionGrupoModal({
   venta,
   onGuardar,
-  onCerrar,
+  onNoQuiso,
 }: {
   venta: Venta;
   onGuardar: (cliente: ClienteEspecialVenta) => Promise<void>;
-  /** El cliente no quiso. */
-  onCerrar: () => void;
+  onNoQuiso: () => void;
 }) {
   const lista = useClienteEspecial((s) => s.lista);
   const [telefono, setTelefono] = useState("");
@@ -116,7 +115,7 @@ export function InvitacionGrupoModal({
             type="button"
             variant="outline"
             className="h-12 flex-1"
-            onClick={onCerrar}
+            onClick={onNoQuiso}
             disabled={guardando}
           >
             No quiso

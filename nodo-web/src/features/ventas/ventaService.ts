@@ -24,6 +24,7 @@ import {
   fechaISOStrict,
   generarID,
   llevaTransferencia,
+  tocaInvitar,
   type Venta,
   type VentaArticulo,
   type MovimientoPago,
@@ -83,6 +84,9 @@ export type NuevaVentaInput = {
   /** Cliente de la venta (cajas de mayoreo): el servidor la suma a su
    *  historial (`acumularCompraClienteEspecial`). */
   clienteEspecial?: ClienteEspecialVenta;
+  /** La caja es de mayoreo: una venta grande y sin cliente pide invitarlo al
+   *  grupo de WhatsApp (`invitacionGrupo`). */
+  modoMayoreo?: boolean;
   /**
    * false: si la transacción falla, NO caer al modo offline sino lanzar el
    * error. Lo usa la caja al terminar una venta ya cobrada con terminal tras
@@ -331,6 +335,7 @@ function buildVenta(p: NuevaVentaInput & {
       nombre: p.clienteEspecial.nombre,
     };
   }
+  if (p.modoMayoreo && tocaInvitar(v)) v.invitacionGrupo = "sinContestar";
   if (p.sobreventa) v.sobreventa = true;
   return v;
 }

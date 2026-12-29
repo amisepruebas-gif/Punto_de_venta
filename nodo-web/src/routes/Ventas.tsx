@@ -71,7 +71,7 @@ import {
 } from "lucide-react";
 import { useResurtidosPendientesCount } from "@/features/resurtidos/useResurtidosPendientesCount";
 import { useImpresorasSucursal } from "@/features/etiquetas/etiquetasPrecioService";
-import { tocaInvitar, type Articulo, type ClienteEspecialVenta, type Venta } from "@shared";
+import { type Articulo, type ClienteEspecialVenta, type Venta } from "@shared";
 import { MenuPuntosRegalo } from "@/features/puntos/MenuPuntosRegalo";
 import {
   PreRegistroClienteModal,
@@ -427,6 +427,7 @@ export function Ventas() {
       // back para que no haga nada mientras se muestra.
       if (overlayShow) return true;
       if (invitacion) {
+        // La venta se queda «sin contestar»: así la ve admin.
         cerrarInvitacion();
         return true;
       }
@@ -512,14 +513,22 @@ export function Ventas() {
   async function guardarInvitado(clienteEspecial: ClienteEspecialVenta) {
     if (!invitacion) return;
     const ref = doc(db, invitacion.path);
-    await guardadoEnLaTablet(
-      updateDoc(ref, { clienteEspecial }),
-      ref,
-      "Cliente de la venta",
-    );
+    const cambio: Partial<Venta> = { clienteEspecial, invitacionGrupo: "acepto" };
+    await guardadoEnLaTablet(updateDoc(ref, cambio), ref, "Cliente de la venta");
     cerrarInvitacion();
     setToast(`${clienteEspecial.nombre}: datos guardados.`);
     window.setTimeout(() => setToast(null), 3000);
+  }
+
+  // El cliente no quiso: queda en la venta para que admin lo vea. No detiene
+  // al vendedor: sin internet, sube sola al volver la red.
+  function anotarNoQuiso() {
+    if (!invitacion) return;
+    const cambio: Partial<Venta> = { invitacionGrupo: "noQuiso" };
+    updateDoc(doc(db, invitacion.path), cambio).catch((e) =>
+      console.error("Invitación al grupo: no se pudo anotar", e),
+    );
+    cerrarInvitacion();
   }
 
   // Envoltura: enciende el loading durante TODO el proceso (canje + crearVenta +
@@ -853,6 +862,7 @@ export function Ventas() {
         nodoId,
         ...p,
         idempotencyKey: cobroId, // venta ligada al MISMO id del débito
+        modoMayoreo: !!sucursal?.modoMayoreo,
         ...(pagoClip ? { pagoClip } : {}),
         ...(op.sinOffline ? { permitirOffline: false } : {}),
         // Cuenta de cashback de mayoreo: el servidor acredita lo ganado al
@@ -875,10 +885,9 @@ export function Ventas() {
       throw e;
     }
     retomadoRef.current = null;
-    porInvitarRef.current =
-      sucursal?.modoMayoreo && tocaInvitar(result.venta)
-        ? { venta: result.venta, path: result.path }
-        : null;
+    porInvitarRef.current = result.venta.invitacionGrupo
+      ? { venta: result.venta, path: result.path }
+      : null;
 
     // SNAPSHOT de los pendientes ANTES de limpiar() (que dispara el effect de
     // higiene cart-empty → borra tarjetaPendiente/giftPendiente de forma ASÍNCRONA).
@@ -1668,7 +1677,7 @@ export function Ventas() {
           key={invitacion.path}
           venta={invitacion.venta}
           onGuardar={guardarInvitado}
-          onCerrar={cerrarInvitacion}
+          onNoQuiso={anotarNoQuiso}
         />
       )}
 
