@@ -1,4 +1,5 @@
 import { httpsCallable, type HttpsCallable } from "firebase/functions";
+import type { CorreccionCapturada } from "@shared";
 import { functions } from "./config";
 
 // ============================================================
@@ -311,3 +312,27 @@ export const fnQuitarTarjetaCashbackMayoreo = callable<
   QuitarTarjetaCashbackMayoreoInput,
   { ok: true }
 >("quitarTarjetaCashbackMayoreo");
+
+// ---------- Corrección del total de una venta ----------
+export type CorregirVentaInput = CorreccionCapturada & {
+  negocioId: string;
+  sucursalId: string;
+  /** `id_registro` de la venta: "2026 12 28". */
+  dia: string;
+  ventaId: string;
+  /** Distinto en cada corrección; el mismo al reintentar la misma. */
+  correccionId: string;
+  /** Cómo se veía la venta al corregirla: si ya cambió, no se guarda. */
+  montoVisto: string;
+  vistas: number;
+};
+export type CorregirVentaOutput = {
+  ok: true;
+  /** Ya estaba guardada (se reintentó). */
+  repetida: boolean;
+  /** Los cortes donde está la venta. Los cerrados se corrigieron también. */
+  cortes: Array<{ nombre: string; cerrado: boolean }>;
+};
+export const fnCorregirVenta = callable<CorregirVentaInput, CorregirVentaOutput>(
+  "corregirVenta",
+);

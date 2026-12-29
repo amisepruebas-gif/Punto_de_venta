@@ -9,6 +9,7 @@ import {
 import { db } from "@/firebase/config";
 import { useNegocio } from "@/hooks/useNegocio";
 import {
+  corregidasDeCorte,
   paths,
   sumarVentasDeCorte,
   ymdMX,
@@ -25,12 +26,20 @@ type State = {
    * las ventas.
    */
   alMomento: Record<string, TotalesCorte> | null;
+  /** Las ventas que admin corrigió, por `corteId`. */
+  corregidas: Record<string, Venta[]>;
   /** Cuándo se leyó lo que se muestra. */
   leido: Date | null;
   loading: boolean;
 };
 
-const VACIO: State = { cortes: [], alMomento: {}, leido: null, loading: false };
+const VACIO: State = {
+  cortes: [],
+  alMomento: {},
+  corregidas: {},
+  leido: null,
+  loading: false,
+};
 
 /**
  * Lee cortes del día seleccionado para una sucursal. Para MVP admin, enfoque
@@ -38,7 +47,8 @@ const VACIO: State = { cortes: [], alMomento: {}, leido: null, loading: false };
  * índice adicional; se añade cuando haga falta).
  *
  * Si alguno sigue abierto, lee también las ventas de ese día para dar sus
- * totales al momento. `recargar` vuelve a leer todo.
+ * totales al momento; si no, solo las que se corrigieron. `recargar` vuelve a
+ * leer todo.
  */
 export function useCortesDia(
   sucursalId: string | null,
@@ -81,18 +91,25 @@ export function useCortesDia(
         );
 
         let alMomento: State["alMomento"] = {};
+        const corregidas: State["corregidas"] = {};
         const abiertos = arr.filter((c) => c.estado !== "corte_finalizado");
-        if (abiertos.length > 0) {
+        if (arr.length > 0) {
           try {
+            const delDia = collection(
+              db,
+              `${paths.ventaDia(negocioId, sucursalId, y, m, d)}/items`,
+            );
             const vs = await getDocs(
-              collection(
-                db,
-                `${paths.ventaDia(negocioId, sucursalId, y, m, d)}/items`,
-              ),
+              abiertos.length > 0
+                ? delDia
+                : query(delDia, where("corregida", "==", true)),
             );
             const ventas = vs.docs.map((v) => v.data() as Venta);
             for (const c of abiertos) {
               alMomento[c.corteId] = sumarVentasDeCorte(c, ventas);
+            }
+            for (const c of arr) {
+              corregidas[c.corteId] = corregidasDeCorte(c, ventas);
             }
           } catch (err) {
             console.error("useCortesDia: no se pudieron leer las ventas:", err);
@@ -100,7 +117,7 @@ export function useCortesDia(
           }
         }
         if (!cancelled) {
-          setState({ cortes: arr, alMomento, leido: new Date(), loading: false });
+          setState({ cortes: arr, alMomento, corregidas, leido: new Date(), loading: false });
         }
       } catch (err) {
         console.error("useCortesDia error:", err);

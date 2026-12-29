@@ -13,10 +13,14 @@ import {
 import { useVentasAdmin } from "@/features/ventas-admin/useVentasAdmin";
 import { useSucursales } from "@/features/sucursales/useSucursales";
 import { usePinVentas } from "@/features/ventas-admin/usePinVentas";
+import { CorregirVentaModal } from "@/features/ventas-admin/CorregirVentaModal";
+import { CorreccionesDeVenta } from "@/features/ventas-admin/CorreccionesDeVenta";
+import { useNegocio } from "@/hooks/useNegocio";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  cuentasParaCobrar,
   llevaTransferencia,
   pagadaASecundaria,
   precioCobradoLinea,
@@ -88,6 +92,8 @@ function metodoColor(m: MovimientoPago): string {
 
 export function VentasPage() {
   const { sucursales } = useSucursales();
+  const { negocio, negocioId } = useNegocio();
+  const [corrigiendo, setCorrigiendo] = useState<Venta | null>(null);
   const [preset, setPreset] = useState<RangoPreset>("hoy");
   const [customFrom, setCustomFrom] = useState("");
   const [customTo, setCustomTo] = useState("");
@@ -299,6 +305,7 @@ export function VentasPage() {
               key={v.ventaId}
               venta={v}
               onZoom={(src, alt) => setZoomImage({ src, alt })}
+              onCorregir={() => setCorrigiendo(v)}
             />
           ))}
           {filtradas.length > 200 && (
@@ -308,6 +315,18 @@ export function VentasPage() {
             </li>
           )}
         </ul>
+      )}
+
+      {corrigiendo && negocioId && (
+        <CorregirVentaModal
+          negocioId={negocioId}
+          venta={corrigiendo}
+          cuentas={cuentasParaCobrar(
+            negocio,
+            sucursales.find((s) => s.sucursalId === corrigiendo.sucursalId),
+          )}
+          onClose={() => setCorrigiendo(null)}
+        />
       )}
 
       {zoomImage && (
@@ -506,9 +525,11 @@ function PinCard() {
 function VentaCard({
   venta,
   onZoom,
+  onCorregir,
 }: {
   venta: Venta;
   onZoom: (src: string, alt: string) => void;
+  onCorregir: () => void;
 }) {
   const Icono = metodoIcon(venta.movimiento);
   const color = metodoColor(venta.movimiento);
@@ -518,7 +539,7 @@ function VentaCard({
   const cambioNum = Number(venta.cambio) || 0;
 
   return (
-    <li className="rounded-lg border bg-card shadow-sm">
+    <li className="rounded-lg border bg-card shadow-sm" data-venta={venta.ventaId}>
       {/* Header — en mobile: 2 líneas (vendedor+monto, después método+fecha).
           En desktop (≥sm): todo en una línea con flex-wrap. */}
       <div className="grid grid-cols-[auto_1fr_auto] items-center gap-x-2 gap-y-1 border-b px-3 py-2 sm:flex sm:flex-wrap">
@@ -582,6 +603,12 @@ function VentaCard({
           Cliente · {venta.clienteEspecial.nombre}
         </Link>
       )}
+      {!!venta.correcciones?.length && (
+        <div className="border-b bg-sky-50 px-3 py-1.5 text-[11px] text-sky-950" data-corregida>
+          <p className="font-bold">Corregida</p>
+          <CorreccionesDeVenta venta={venta} />
+        </div>
+      )}
 
       <ul className="divide-y">
         {venta.articulos.map((a, i) => (
@@ -592,6 +619,13 @@ function VentaCard({
           />
         ))}
       </ul>
+
+      <div className="flex justify-end border-t px-2 py-1">
+        <Button variant="ghost" size="sm" onClick={onCorregir}>
+          <Pencil className="mr-1 h-3.5 w-3.5" />
+          Corregir total
+        </Button>
+      </div>
     </li>
   );
 }

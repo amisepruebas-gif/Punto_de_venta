@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { RefreshCw, ScrollText } from "lucide-react";
 import { useSucursales } from "@/features/sucursales/useSucursales";
 import { useCortesDia } from "@/features/cortes-admin/useCortesAdmin";
+import { CorreccionesDeVenta } from "@/features/ventas-admin/CorreccionesDeVenta";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -10,6 +11,7 @@ import {
   ymdPaddedMX,
   type Corte,
   type TotalesCorte,
+  type Venta,
 } from "@shared";
 
 const horaCorta = new Intl.DateTimeFormat("es-MX", {
@@ -36,7 +38,7 @@ export function CortesPage() {
   // Mediodía de México de ese día, para que caiga en el mismo día aunque
   // quien mira esté en otra zona horaria.
   const fechaDate = new Date(fecha + "T12:00:00-06:00");
-  const { cortes, alMomento, leido, loading, recargar } = useCortesDia(
+  const { cortes, alMomento, corregidas, leido, loading, recargar } = useCortesDia(
     sucursalId,
     fechaDate,
   );
@@ -112,6 +114,7 @@ export function CortesPage() {
               key={c.corteId}
               corte={c}
               alMomento={alMomento?.[c.corteId]}
+              corregidas={corregidas[c.corteId] ?? []}
               sinVentas={alMomento === null}
             />
           ))}
@@ -124,11 +127,14 @@ export function CortesPage() {
 function CorteCard({
   corte,
   alMomento,
+  corregidas,
   sinVentas,
 }: {
   corte: Corte;
   /** Lo que llevan sus ventas, si el corte sigue abierto. */
   alMomento?: TotalesCorte;
+  /** Sus ventas que admin corrigió. Los totales ya traen la corrección. */
+  corregidas: Venta[];
   /** No se pudieron leer las ventas del día. */
   sinVentas: boolean;
 }) {
@@ -185,6 +191,36 @@ function CorteCard({
               ? `Al momento: ${alMomento.ventas} ${alMomento.ventas === 1 ? "venta" : "ventas"}. Los totales quedan guardados al cerrar el corte.`
               : "Los totales quedan guardados al cerrar el corte."}
         </p>
+      )}
+      {(corregidas.length > 0 || corte.alCerrar) && (
+        <div
+          className="mt-2 space-y-2 rounded-md bg-sky-50 p-2 text-xs text-sky-950"
+          data-corregidas
+        >
+          <p>
+            <span className="font-bold">
+              Ventas corregidas{corregidas.length > 0 && `: ${corregidas.length}`}.
+            </span>{" "}
+            {corregidas.length > 0
+              ? "Los totales de arriba ya las toman en cuenta."
+              : "Toca «Actualizar» para ver cuáles."}
+          </p>
+          {corte.alCerrar && (
+            <p className="tabular-nums" data-al-cerrar>
+              Al cerrar decía: efectivo ${corte.alCerrar.totalEfectivo} · transferencia $
+              {corte.alCerrar.totalTransferencia} · tarjeta ${corte.alCerrar.totalTarjeta} · total $
+              {corte.alCerrar.totalGeneral}
+            </p>
+          )}
+          {corregidas.map((v) => (
+            <div key={v.ventaId}>
+              <p className="font-semibold">
+                Venta {v.numeroDeVenta} · {(v.fecha.split(" ")[1] ?? "").slice(0, 5)}
+              </p>
+              <CorreccionesDeVenta venta={v} />
+            </div>
+          ))}
+        </div>
       )}
     </div>
   );
