@@ -43,6 +43,7 @@ const acceso = require("./lib/accesoCaja");
 // Cashback de mayoreo (propio, sin amise): lógica pura en lib/cashbackMayoreo.js.
 const cm = require("./lib/cashbackMayoreo");
 const clienteEsp = require("./lib/clienteEspecial");
+const correccionVenta = require("./lib/correccionVenta");
 // Pepper del PIN del cashback de mayoreo (HMAC). Con 10,000 PINs posibles,
 // sin este secreto un respaldo de la base se rompería al instante. Setear
 // una sola vez con: firebase functions:secrets:set CASHBACK_PIN_PEPPER
@@ -4843,7 +4844,8 @@ const RUTA_VENTA = "negocios_web_new_version/{negocioId}/" +
  * después por falta de internet. Si el cliente no existe lo registra con lo
  * que anotó el vendedor. Una venta se suma una sola vez (`compras/{ventaId}`).
  */
-async function sumarVentaACliente({negocioId, sucursalId, ventaId}, v) {
+async function sumarVentaACliente({negocioId, sucursalId, ventaId}, snap) {
+  const v = snap.data();
   const tel = clienteEsp.celular(v.clienteEspecial.telefono);
   if (!tel) return;
   const suc = await negRefCb(negocioId).collection(COL_SUCURSALES).doc(sucursalId).get();
@@ -4853,12 +4855,13 @@ async function sumarVentaACliente({negocioId, sucursalId, ventaId}, v) {
   }
   // La fecha la pone la tablet: nunca en el futuro.
   const ventaMs = Math.min(Date.parse(v.fechaISO) || Date.now(), Date.now());
-  const centavos = clienteEsp.centavosDeCompra(v);
   const alta = await db.runTransaction(async (tx) => {
     const ref = clienteEspRef(negocioId, tel);
     const compraRef = ref.collection("compras").doc(ventaId);
-    const [cs, ps] = await Promise.all([tx.get(ref), tx.get(compraRef)]);
+    // La venta se vuelve a leer: admin pudo corregir su total antes de esto.
+    const [cs, ps, vs] = await Promise.all([tx.get(ref), tx.get(compraRef), tx.get(snap.ref)]);
     if (ps.exists) return false;
+    const centavos = clienteEsp.centavosDeCompra(vs.exists ? vs.data() : v);
     const cliente = cs.exists ? cs.data() :
       clienteEsp.clienteDeVenta(v, tel, sucursalId, ventaMs);
     const compra = clienteEsp.sumarCompra(cliente, ventaMs, centavos);
@@ -4880,7 +4883,7 @@ exports.acumularCompraClienteEspecial = onDocumentCreated(
     async (event) => {
       const v = event.data ? event.data.data() : null;
       if (!v || !v.clienteEspecial || !v.clienteEspecial.telefono) return;
-      await sumarVentaACliente(event.params, v);
+      await sumarVentaACliente(event.params, event.data);
     },
 );
 
@@ -4892,6 +4895,106 @@ exports.ligarClienteDeVenta = onDocumentUpdated(
       const v = event.data.after.data();
       if (!v || !v.clienteEspecial || !v.clienteEspecial.telefono) return;
       if ((event.data.before.data() || {}).clienteEspecial) return;
-      await sumarVentaACliente(event.params, v);
+      await sumarVentaACliente(event.params, event.data.after);
     },
 );
+
+// ============================================================
+// Corrección del total de una venta (admin)
+// ============================================================
+// La caja registró un total que no es lo que entró (p. ej. ya había anticipo).
+// Aquí la venta queda con lo que sí entró y guarda cómo estaba; el corte que
+// ya había cerrado y el historial del cliente se corrigen en la misma
+// transacción. Las existencias y el cashback no se tocan.
+// Lógica pura: lib/correccionVenta.js.
+
+const MAX_CORRECCIONES = 20;
+
+exports.corregirVenta = onCall(OPC_CB, async (request) => {
+  const d = request.data || {};
+  const t = requireAdminOrSuper(request.auth, d.negocioId);
+  const dia = /^(\d{4}) (\d{1,2}) (\d{1,2})$/.exec(String(d.dia || ""));
+  const esId = (x) => typeof x === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(x);
+  if (!dia || ![d.sucursalId, d.ventaId, d.correccionId].every(esId)) {
+    throw new HttpsError("invalid-argument", "Faltan datos de la venta");
+  }
+  const delDia = (coleccion) => negRefCb(d.negocioId)
+      .collection("sucursales_data_web_new_version").doc(d.sucursalId)
+      .collection(coleccion).doc(dia[1]).collection(dia[2]).doc(dia[3]).collection("items");
+  const ventaRef = delDia("ventas_n_web_new_version").doc(d.ventaId);
+  const fechaISO = isoCb(Date.now());
+
+  const r = await db.runTransaction(async (tx) => {
+    const vs = await tx.get(ventaRef);
+    if (!vs.exists) throw new HttpsError("not-found", "No se encontró la venta");
+    const v = vs.data();
+    const previas = Array.isArray(v.correcciones) ? v.correcciones : [];
+    // La misma corrección otra vez (se fue la red y admin reintentó).
+    if (previas.some((c) => c.id === d.correccionId)) return {repetida: true, cortes: []};
+    if (previas.length !== d.vistas || String(v.montoCobro) !== d.montoVisto) {
+      throw new HttpsError("failed-precondition",
+          "La venta cambió mientras la corregías. Cierra esta ventana y vuelve a abrirla");
+    }
+    if (previas.length >= MAX_CORRECCIONES) {
+      throw new HttpsError("failed-precondition", "Esta venta ya se corrigió demasiadas veces");
+    }
+    const plan = correccionVenta.planearCorreccion(v, d);
+    if (plan.error) throw new HttpsError("invalid-argument", plan.error);
+
+    const tel = v.clienteEspecial ? clienteEsp.celular(v.clienteEspecial.telefono) : null;
+    const clienteRef = tel ? clienteEspRef(d.negocioId, tel) : null;
+    const compraRef = tel ? clienteRef.collection("compras").doc(d.ventaId) : null;
+    const [delNodo, cs, ps] = await Promise.all([
+      tx.get(delDia("corte_1_web_new_version").where("nodoId", "==", v.nodoId || "")),
+      tel ? tx.get(clienteRef) : null,
+      tel ? tx.get(compraRef) : null,
+    ]);
+
+    const antes = correccionVenta.cobroDeVenta(v);
+    const correccion = {
+      id: d.correccionId, fechaISO, por: t.email || request.auth.uid,
+      motivo: d.motivo.trim(), antes, ahora: plan.ahora,
+    };
+    if (plan.diferencia) correccion.diferencia = plan.diferencia;
+    const cambios = {corregida: true, correcciones: [...previas, correccion]};
+    for (const k of correccionVenta.CAMPOS_COBRO) {
+      cambios[k] = plan.ahora[k] === undefined ? FieldValue.delete() : plan.ahora[k];
+    }
+    tx.update(ventaRef, cambios);
+
+    // En un corte abierto no se escribe nada: la caja suma sus ventas al cerrarlo.
+    const cortes = [];
+    for (const c of delNodo.docs) {
+      const estado = correccionVenta.corteDeLaVenta(c.data(), v);
+      if (!estado) continue;
+      if (estado === "cerrado") {
+        const totales = correccionVenta.corteCorregido(c.data(), antes, plan.ahora);
+        if (!totales) {
+          logger.warn("corregirVenta_corte_sin_la_venta", {ventaId: d.ventaId, corteId: c.id});
+          continue;
+        }
+        tx.update(c.ref, totales);
+      }
+      cortes.push({nombre: String(c.get("nombre_corte") || ""), cerrado: estado === "cerrado"});
+    }
+
+    if (tel && cs.exists && ps.exists) {
+      const centavos = clienteEsp.centavosDeCompra({
+        ...v, ...plan.ahora, correcciones: cambios.correcciones,
+      });
+      const cambio = centavos - (Number(ps.get("centavos")) || 0);
+      if (cambio !== 0) {
+        tx.update(compraRef, {centavos});
+        tx.update(clienteRef,
+            clienteEsp.corregirCompra(cs.data(), Date.parse(ps.get("fechaISO")), cambio));
+      }
+    }
+    return {repetida: false, cortes};
+  });
+  if (!r.repetida) {
+    logger.info("corregirVenta", {
+      ventaId: d.ventaId, sucursalId: d.sucursalId, cortes: r.cortes.length,
+    });
+  }
+  return {ok: true, ...r};
+});

@@ -610,6 +610,42 @@ export type Venta = {
    *  grupo) suman la compra a su historial; si no estaba registrado, lo
    *  registran. Ver shared/src/clienteEspecial.ts. */
   clienteEspecial?: ClienteEspecialVenta;
+  /** true si admin corrigió su total (function `corregirVenta`). Sirve para
+   *  pedir solo las corregidas de un día. */
+  corregida?: boolean;
+  /** Sus correcciones, en orden. El `antes` de la primera es lo que registró
+   *  la caja. Ver shared/src/correccionVenta.ts. */
+  correcciones?: CorreccionVenta[];
+};
+
+/** Cómo se cobró una venta: lo único que cambia una corrección. */
+export type CobroDeVenta = Pick<Venta, "montoCobro" | "montoPago" | "cambio" | "movimiento"> &
+  Partial<
+    Pick<Venta, "datosPagoDividido" | "comicion" | "statusComision" | "cuentaTransferencia">
+  >;
+
+/** Lo que registró la caja y no entró ese día. */
+export type DiferenciaVenta = {
+  /** "anticipo": se pagó otro día. "error": no se cobró. */
+  tipo: "anticipo" | "error";
+  /** Pesos. */
+  monto: string;
+  /** Con "anticipo": cómo lo pagaron. */
+  forma?: "efectivo" | "tarjeta" | "transferencia";
+};
+
+/** Una corrección del total de una venta, hecha por admin. */
+export type CorreccionVenta = {
+  id: string;
+  fechaISO: string;
+  /** Correo de quien la hizo. */
+  por: string;
+  motivo: string;
+  antes: CobroDeVenta;
+  ahora: CobroDeVenta;
+  /** De lo que registró la caja, lo que no entró ese día. Sin el campo:
+   *  entró todo (o más). */
+  diferencia?: DiferenciaVenta;
 };
 
 // ---------- Corte de caja ----------
@@ -637,6 +673,16 @@ export type Corte = {
   nodoId: string;
   sucursalId: string;
   usuarioCreador: string;
+  /** Lo que decían sus totales al cerrar, si después se corrigió alguna de
+   *  sus ventas (los totales de arriba ya traen la corrección). */
+  alCerrar?: Pick<
+    Corte,
+    | "totalEfectivo"
+    | "totalTransferencia"
+    | "totalTransferenciaSecundaria"
+    | "totalTarjeta"
+    | "totalGeneral"
+  >;
 };
 
 // ---------- Mensaje ----------

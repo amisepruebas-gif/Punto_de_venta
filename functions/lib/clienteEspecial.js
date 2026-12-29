@@ -8,6 +8,7 @@
 // se suma una compra al historial. Tests: functions/test/clienteEspecial.test.js.
 
 const {normalizarTelefono} = require("./cashbackMayoreo");
+const {diferenciaDeVenta} = require("./correccionVenta");
 const {esEan13} = require("./puntosSeguridad");
 
 const MAX_NOMBRE = 60;
@@ -77,6 +78,16 @@ function sumarCompra(cliente, ventaMs, centavos) {
   };
 }
 
+/** Los campos del cliente cuando una compra que ya se le había sumado cambia de
+ *  monto (`cambio` en centavos, con signo). Si su día ya no se guarda en
+ *  `porDia`, solo se mueve el total. */
+function corregirCompra(cliente, compraMs, cambio) {
+  const porDia = Object.assign({}, cliente.porDia || {});
+  const dia = diaMX(compraMs);
+  if (porDia[dia] !== undefined) porDia[dia] = Math.max(0, positivo(porDia[dia]) + cambio);
+  return {totalCentavos: Math.max(0, positivo(cliente.totalCentavos) + cambio), porDia};
+}
+
 /** Total de una línea como la cobró la caja (`subtotalLinea` en shared). */
 function centavosDeLinea(a) {
   const piezas = (Number(a.cantidad) || 0) - (Number(a.aply_3x2) || 0);
@@ -84,12 +95,15 @@ function centavosDeLinea(a) {
 }
 
 /** Lo que cuenta para el historial: lo cobrado con dinero, sin las tarjetas
- *  de regalo que se vendieron (igual que el cashback). */
+ *  de regalo que se vendieron (igual que el cashback). Si admin corrigió la
+ *  venta porque hubo un anticipo, el anticipo también lo compró. */
 function centavosDeCompra(venta) {
   const regalo = (Array.isArray(venta.articulos) ? venta.articulos : [])
       .filter((a) => a && a.giftCard)
       .reduce((t, a) => t + centavosDeLinea(a), 0);
-  return Math.max(0, Math.round((Number(venta.montoCobro) || 0) * 100) - regalo);
+  const d = diferenciaDeVenta(venta);
+  const anticipo = d && d.tipo === "anticipo" ? Math.round((Number(d.monto) || 0) * 100) : 0;
+  return Math.max(0, Math.round((Number(venta.montoCobro) || 0) * 100) + anticipo - regalo);
 }
 
 /** Qué se llevó, para que admin lo vea en el historial. */
@@ -111,6 +125,7 @@ module.exports = {
   validarRegistro,
   clienteDeVenta,
   sumarCompra,
+  corregirCompra,
   centavosDeCompra,
   articulosDeCompra,
 };
