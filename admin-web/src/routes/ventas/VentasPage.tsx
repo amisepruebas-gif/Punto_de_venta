@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  ETIQUETA_INVITACION,
   cuentasParaCobrar,
   llevaTransferencia,
   pagadaASecundaria,
@@ -602,6 +603,11 @@ function VentaCard({
         >
           Cliente · {venta.clienteEspecial.nombre}
         </Link>
+      )}
+      {venta.invitacionGrupo && venta.invitacionGrupo !== "acepto" && (
+        <p className="border-b px-3 py-1 text-[11px] text-muted-foreground" data-invitacion>
+          Grupo de WhatsApp · {ETIQUETA_INVITACION[venta.invitacionGrupo]}
+        </p>
       )}
       {!!venta.correcciones?.length && (
         <div className="border-b bg-sky-50 px-3 py-1.5 text-[11px] text-sky-950" data-corregida>

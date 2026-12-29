@@ -28,6 +28,7 @@ import type {
   ClienteEspecial,
   CobroEspecial,
   ConfigClientesEspeciales,
+  RespuestaInvitacion,
   Venta,
 } from "./schema";
 
@@ -233,6 +234,13 @@ export const MINIMO_INVITACION_PESOS = 700;
 export function tocaInvitar(v: Pick<Venta, "montoCobro" | "clienteEspecial">): boolean {
   return !v.clienteEspecial && Number(v.montoCobro) > MINIMO_INVITACION_PESOS;
 }
+
+/** Lo que se contestó (`Venta.invitacionGrupo`), como lo ve admin. */
+export const ETIQUETA_INVITACION: Record<RespuestaInvitacion, string> = {
+  acepto: "Aceptó",
+  noQuiso: "No quiso",
+  sinContestar: "Sin contestar",
+};
 
 // ---------- Precio por cliente (captura de admin) ----------
 

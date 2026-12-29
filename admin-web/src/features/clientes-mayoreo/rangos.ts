@@ -16,7 +16,7 @@ export const PRESETS_RANGO: ReadonlyArray<{ id: PresetRango; etiqueta: string }>
 const DIA_MS = 86_400_000;
 
 /** El día `n` días después (o antes, si es negativo). */
-function sumarDias(dia: string, n: number): string {
+export function sumarDias(dia: string, n: number): string {
   return diaMX(msDeDiaMX(dia) + n * DIA_MS);
 }
 

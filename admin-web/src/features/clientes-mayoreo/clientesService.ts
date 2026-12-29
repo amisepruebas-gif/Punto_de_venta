@@ -14,18 +14,21 @@ import { db } from "@/firebase/config";
 import { trackSnapshot } from "@/lib/firestoreStats";
 import { useNegocio } from "@/hooks/useNegocio";
 import {
+  ETIQUETA_INVITACION,
   VALOR_CLIENTE_PESOS,
   diaMX,
   estadoCliente,
   msDeDiaMX,
   paths,
   valorMinimoCliente,
+  ymdMX,
   type ClienteEspecial,
   type CompraClienteEspecial,
   type ConfigClientesEspeciales,
   type EstadoCliente,
+  type Venta,
 } from "@shared";
-import { limitesISO, type RangoDias } from "./rangos";
+import { limitesISO, sumarDias, type RangoDias } from "./rangos";
 
 /**
  * Clientes de la caja de mayoreo. La caja los registra y el servidor les suma
@@ -132,6 +135,60 @@ export function useComprasCliente(
   }, [negocioId, telefono, desde, hasta]);
 
   return state;
+}
+
+/** Cuántos días de invitaciones se ven, contando hoy. */
+export const DIAS_INVITACIONES = 7;
+
+/**
+ * Las ventas de esas tiendas en que la caja pidió invitar al cliente al grupo
+ * de WhatsApp, la más nueva primero; null = cargando. En vivo: cambia en
+ * cuanto el vendedor contesta. Solo lee esas ventas, no todas las del día.
+ */
+export function useInvitaciones(sucursalIds: string[]): {
+  ventas: Venta[] | null;
+  error: string | null;
+} {
+  const { negocioId } = useNegocio();
+  const hoy = useHoyMX();
+  const ids = sucursalIds.join("|");
+  const [porDia, setPorDia] = useState<Record<string, Venta[]>>({});
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!negocioId || !ids) return;
+    setPorDia({});
+    setError(null);
+    const dejar = ids.split("|").flatMap((sid) =>
+      Array.from({ length: DIAS_INVITACIONES }, (_, i) => {
+        const { y, m, d } = ymdMX(new Date(msDeDiaMX(sumarDias(hoy, -i))));
+        const dia = paths.ventaDia(negocioId, sid, y, m, d);
+        return onSnapshot(
+          query(
+            collection(db, `${dia}/items`),
+            where("invitacionGrupo", "in", Object.keys(ETIQUETA_INVITACION)),
+          ),
+          (snap) => {
+            trackSnapshot(snap);
+            setPorDia((p) => ({ ...p, [dia]: snap.docs.map((v) => v.data() as Venta) }));
+          },
+          (e) => {
+            console.error("useInvitaciones error:", e);
+            setError(e.message);
+          },
+        );
+      }),
+    );
+    return () => dejar.forEach((d) => d());
+  }, [negocioId, ids, hoy]);
+
+  const ventas = useMemo(() => {
+    const dias = Object.values(porDia);
+    if (dias.length < sucursalIds.length * DIAS_INVITACIONES) return null;
+    return dias.flat().sort((a, b) => (a.fechaISO < b.fechaISO ? 1 : -1));
+  }, [porDia, sucursalIds.length]);
+
+  return { ventas, error };
 }
 
 const refCliente = (negocioId: string, telefono: string) =>

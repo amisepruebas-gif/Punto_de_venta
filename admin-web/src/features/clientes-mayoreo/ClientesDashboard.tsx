@@ -18,6 +18,7 @@ import {
   pesosClienteEspecial,
   type ColorSemaforo,
 } from "@shared";
+import { InvitacionesCard } from "./InvitacionesCard";
 import { marcarEnGrupo, useClientesMayoreo } from "./clientesService";
 import {
   CelularWhatsApp,
@@ -39,7 +40,8 @@ const COLORES: ReadonlyArray<{ color: ColorSemaforo; dias: string }> = [
 
 /**
  * Lo que hay que saber hoy de los clientes de mayoreo: los nuevos que faltan
- * de meter al grupo de WhatsApp, y los que dejan de venir o de comprar.
+ * de meter al grupo de WhatsApp, los que dejan de venir o de comprar, y si los
+ * vendedores están invitando.
  */
 export function ClientesDashboard() {
   const { negocioId } = useNegocio();
@@ -47,7 +49,8 @@ export function ClientesDashboard() {
   const { estados, minimoPesos } = useClientesMayoreo();
   const [error, setError] = useState<string | null>(null);
 
-  if (!negocioId || estados.length === 0) return null;
+  const tiendas = sucursales.filter((s) => s.activa && s.modoMayoreo);
+  if (!negocioId || (estados.length === 0 && tiendas.length === 0)) return null;
 
   const nuevos = clientesNuevos(estados.map((e) => e.cliente));
   const avisos = avisosDeClientes(estados);
@@ -124,62 +127,66 @@ export function ClientesDashboard() {
         </Card>
       )}
 
-      <Card data-avisos-clientes>
-        <CardHeader>
-          <CardTitle className="text-base">Avisos de clientes</CardTitle>
-          <CardDescription>
-            Días sin comprar. De valor: más de {pesosClienteEspecial(minimoPesos * 100)} cada
-            25 días.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ul className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-            {COLORES.map(({ color, dias }) => (
-              <li key={color}>
-                <Link
-                  to={`/clientes-especiales?ver=${color}`}
-                  className="inline-flex items-center gap-1.5 hover:underline"
-                  data-cuenta={color}
-                >
-                  <PuntoSemaforo color={color} />
-                  <span className="font-semibold tabular-nums text-foreground">
-                    {estados.filter((e) => e.semaforo.color === color).length}
-                  </span>{" "}
-                  {dias}
-                </Link>
-              </li>
-            ))}
-          </ul>
-          {avisos.length === 0 ? (
-            <p className="py-2 text-sm text-muted-foreground">
-              Todos tus clientes están al día.
-            </p>
-          ) : (
-            <ul className="divide-y">
-              {avisos.slice(0, MAX).map((e) => (
-                <li key={e.cliente.telefono} data-aviso={e.cliente.telefono} className="py-2 text-sm">
-                  <div className="flex items-center justify-between gap-2">
-                    <Link
-                      to={`/clientes-especiales/${e.cliente.telefono}`}
-                      className="min-w-0 truncate font-medium underline-offset-2 hover:underline"
-                    >
-                      {e.cliente.nombre}
-                    </Link>
-                    <EtiquetaValor e={e} />
-                  </div>
-                  <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
-                    <Semaforo s={e.semaforo} />
-                    {e.semaforo.compro && <span>· {textoPromedio(e)}</span>}
-                  </p>
+      {estados.length > 0 && (
+        <Card data-avisos-clientes>
+          <CardHeader>
+            <CardTitle className="text-base">Avisos de clientes</CardTitle>
+            <CardDescription>
+              Días sin comprar. De valor: más de {pesosClienteEspecial(minimoPesos * 100)} cada
+              25 días.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ul className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+              {COLORES.map(({ color, dias }) => (
+                <li key={color}>
+                  <Link
+                    to={`/clientes-especiales?ver=${color}`}
+                    className="inline-flex items-center gap-1.5 hover:underline"
+                    data-cuenta={color}
+                  >
+                    <PuntoSemaforo color={color} />
+                    <span className="font-semibold tabular-nums text-foreground">
+                      {estados.filter((e) => e.semaforo.color === color).length}
+                    </span>{" "}
+                    {dias}
+                  </Link>
                 </li>
               ))}
             </ul>
-          )}
-          {avisos.length > MAX && (
-            <VerTodos a="/clientes-especiales?ver=avisos" n={avisos.length} />
-          )}
-        </CardContent>
-      </Card>
+            {avisos.length === 0 ? (
+              <p className="py-2 text-sm text-muted-foreground">
+                Todos tus clientes están al día.
+              </p>
+            ) : (
+              <ul className="divide-y">
+                {avisos.slice(0, MAX).map((e) => (
+                  <li key={e.cliente.telefono} data-aviso={e.cliente.telefono} className="py-2 text-sm">
+                    <div className="flex items-center justify-between gap-2">
+                      <Link
+                        to={`/clientes-especiales/${e.cliente.telefono}`}
+                        className="min-w-0 truncate font-medium underline-offset-2 hover:underline"
+                      >
+                        {e.cliente.nombre}
+                      </Link>
+                      <EtiquetaValor e={e} />
+                    </div>
+                    <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+                      <Semaforo s={e.semaforo} />
+                      {e.semaforo.compro && <span>· {textoPromedio(e)}</span>}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {avisos.length > MAX && (
+              <VerTodos a="/clientes-especiales?ver=avisos" n={avisos.length} />
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {tiendas.length > 0 && <InvitacionesCard tiendas={tiendas} max={MAX} />}
     </div>
   );
 }
