@@ -5,7 +5,15 @@ import { useNodoSession } from "@/hooks/useNodoSession";
 import { useCarrito } from "@/features/ventas/carritoStore";
 import { useCorteActivo } from "./useCorteActivo";
 import { iniciarCorte, finalizarCorte } from "./corteService";
-import type { Corte } from "@shared";
+import {
+  cobroRegistrado,
+  diferenciaDeVenta,
+  textoCobro,
+  textoDiferencia,
+  ultimaCorreccion,
+  type Corte,
+  type Venta,
+} from "@shared";
 
 type Props = {
   open: boolean;
@@ -21,7 +29,10 @@ export function CorteModal({ open, onClose }: Props) {
   const [fondoInicialInput, setFondoInicialInput] = useState("0");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [resumenCierre, setResumenCierre] = useState<Corte | null>(null);
+  const [resumenCierre, setResumenCierre] = useState<{
+    corte: Corte;
+    corregidas: Venta[];
+  } | null>(null);
 
   useEffect(() => {
     if (!open) {
@@ -108,10 +119,11 @@ export function CorteModal({ open, onClose }: Props) {
           <>
             <h2 className="text-lg font-semibold">Corte finalizado</h2>
             <p className="text-sm text-muted-foreground">
-              {resumenCierre.nombre_corte} ·{" "}
-              {resumenCierre.fecha_inicio} → {resumenCierre.fecha_fin}
+              {resumenCierre.corte.nombre_corte} ·{" "}
+              {resumenCierre.corte.fecha_inicio} → {resumenCierre.corte.fecha_fin}
             </p>
-            <TotalesCorte corte={resumenCierre} />
+            <TotalesCorte corte={resumenCierre.corte} />
+            <CorregidasCorte ventas={resumenCierre.corregidas} />
             <Button className="w-full" onClick={onClose}>
               Cerrar
             </Button>
@@ -228,6 +240,33 @@ export function CorteModal({ open, onClose }: Props) {
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+/** Las ventas del corte que admin corrigió: por qué el efectivo esperado no es
+ *  el que cobró la caja. */
+function CorregidasCorte({ ventas }: { ventas: Venta[] }) {
+  if (ventas.length === 0) return null;
+  return (
+    <div
+      className="max-h-40 space-y-2 overflow-y-auto rounded-md bg-sky-50 p-3 text-xs text-sky-950"
+      data-corregidas
+    >
+      <p className="font-semibold">Ventas corregidas por admin (ya contadas arriba)</p>
+      {ventas.map((v) => {
+        const diferencia = diferenciaDeVenta(v);
+        return (
+          <div key={v.ventaId} className="leading-snug">
+            <p>
+              Venta {v.numeroDeVenta}: era {textoCobro(cobroRegistrado(v))}, quedó en{" "}
+              <span className="font-semibold">{textoCobro(v)}</span>
+            </p>
+            {diferencia && <p>{textoDiferencia(diferencia)}</p>}
+            <p className="break-words">Motivo: {ultimaCorreccion(v)?.motivo}</p>
+          </div>
+        );
+      })}
     </div>
   );
 }

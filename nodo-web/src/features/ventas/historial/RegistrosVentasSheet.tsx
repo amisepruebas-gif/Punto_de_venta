@@ -8,7 +8,15 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useNodoSession } from "@/hooks/useNodoSession";
-import { pagadaASecundaria, textoPagoDividido, ymdMX } from "@shared";
+import {
+  cobroRegistrado,
+  pagadaASecundaria,
+  textoCobro,
+  textoDiferencia,
+  textoPagoDividido,
+  ultimaCorreccion,
+  ymdMX,
+} from "@shared";
 import type { MovimientoPago, Venta, VentaArticulo } from "@shared";
 import { useVentasDia } from "./useVentasDia";
 import { CalendarioMesModal } from "./CalendarioMesModal";
@@ -190,9 +198,10 @@ function VentaCard({ venta, numero }: { venta: Venta; numero: number }) {
   const cambioNum = Number(venta.cambio) || 0;
   const totalNum = Number(venta.montoCobro) || 0;
   const pagoNum = Number(venta.montoPago) || 0;
+  const correccion = ultimaCorreccion(venta);
 
   return (
-    <li className="rounded-lg border bg-card shadow-sm">
+    <li className="rounded-lg border bg-card shadow-sm" data-venta={venta.ventaId}>
       {/* Header de la venta */}
       <div className="flex items-center gap-2 border-b px-3 py-2">
         <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-bold">
@@ -238,6 +247,19 @@ function VentaCard({ venta, numero }: { venta: Venta; numero: number }) {
       {apartado && venta.idApartado && (
         <div className="border-b bg-amber-50 px-3 py-1 text-[11px] font-medium text-amber-900">
           Apartado · {venta.idApartado}
+        </div>
+      )}
+
+      {correccion && (
+        <div
+          className="border-b bg-sky-50 px-3 py-1 text-[11px] leading-snug text-sky-950"
+          data-corregida
+        >
+          <p className="font-semibold">
+            Corregida por admin: era {textoCobro(cobroRegistrado(venta))}
+          </p>
+          {correccion.diferencia && <p>{textoDiferencia(correccion.diferencia)}</p>}
+          <p className="break-words">Motivo: {correccion.motivo}</p>
         </div>
       )}
 

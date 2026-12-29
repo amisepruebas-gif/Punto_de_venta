@@ -150,6 +150,20 @@ export async function iniciarCorte(input: IniciarCorteInput): Promise<Corte> {
   return corte;
 }
 
+/** Los totales de un corte y sus ventas que admin corrigió (ya sumadas con lo
+ *  corregido). */
+type CuentaDeCorte = {
+  totales: Pick<
+    Corte,
+    | "totalEfectivo"
+    | "totalTransferencia"
+    | "totalTransferenciaSecundaria"
+    | "totalTarjeta"
+    | "totalGeneral"
+  >;
+  corregidas: Venta[];
+};
+
 /**
  * FIX B1: calcula totales del corte consultando directo la subcolección
  * `items` del día actual (path fijo), filtrando por `nodoId` en Firestore y
@@ -165,7 +179,7 @@ async function calcularTotales(
   y: string,
   m: string,
   d: string,
-): Promise<Omit<Corte, "corteId" | "estado" | "nombre_corte" | "fecha_inicio" | "nodoId" | "sucursalId" | "usuarioCreador" | "fecha_fin" | "idVenta_corte">> {
+): Promise<CuentaDeCorte> {
   const itemsRef = collection(
     db,
     `${paths.ventaDia(negocioId, sucursalId, y, m, d)}/items`,
@@ -182,6 +196,7 @@ async function calcularTotales(
   let totalTransferenciaSecundaria = 0;
   let totalTarjeta = 0;
   let totalGeneral = 0;
+  const corregidas: Venta[] = [];
 
   snap.forEach((docSnap) => {
     const v = docSnap.data() as Venta;
@@ -199,14 +214,18 @@ async function calcularTotales(
     totalTransferencia += p.transferencia;
     totalTransferenciaSecundaria += p.transferenciaSecundaria;
     totalTarjeta += p.tarjeta;
+    if (v.correcciones?.length) corregidas.push(v);
   });
 
   return {
-    totalEfectivo: totalEfectivo.toFixed(0),
-    totalTransferencia: totalTransferencia.toFixed(0),
-    totalTransferenciaSecundaria: totalTransferenciaSecundaria.toFixed(0),
-    totalTarjeta: totalTarjeta.toFixed(0),
-    totalGeneral: totalGeneral.toFixed(0),
+    totales: {
+      totalEfectivo: totalEfectivo.toFixed(0),
+      totalTransferencia: totalTransferencia.toFixed(0),
+      totalTransferenciaSecundaria: totalTransferenciaSecundaria.toFixed(0),
+      totalTarjeta: totalTarjeta.toFixed(0),
+      totalGeneral: totalGeneral.toFixed(0),
+    },
+    corregidas,
   };
 }
 
@@ -220,14 +239,17 @@ export type FinalizarCorteInput = {
   idVenta_corte?: string;
 };
 
-export async function finalizarCorte(input: FinalizarCorteInput): Promise<Corte> {
+/** Cierra el corte. Devuelve cómo quedó y sus ventas corregidas por admin. */
+export async function finalizarCorte(
+  input: FinalizarCorteInput,
+): Promise<{ corte: Corte; corregidas: Venta[] }> {
   const { negocioId, sucursalId, corte, y, m, d } = input;
   if (!hayRed()) throw new SinConexion(SIN_INTERNET_FINALIZAR);
-  let totales: Awaited<ReturnType<typeof calcularTotales>>;
+  let cuenta: CuentaDeCorte;
   try {
     // Límite amplio: cerrar el corte no tiene prisa, y con muchas ventas o
     // red lenta la consulta tarda más que una transacción.
-    totales = await conLimite(
+    cuenta = await conLimite(
       () => calcularTotales(negocioId, sucursalId, corte.nodoId, corte.fecha_inicio, y, m, d),
       { limiteMs: 15_000 },
     );
@@ -236,6 +258,7 @@ export async function finalizarCorte(input: FinalizarCorteInput): Promise<Corte>
     throw e;
   }
 
+  const { totales, corregidas } = cuenta;
   const corteRef = doc(
     db,
     `${paths.corteDia(negocioId, sucursalId, y, m, d)}/items/${corte.corteId}`,
@@ -270,10 +293,8 @@ export async function finalizarCorte(input: FinalizarCorteInput): Promise<Corte>
   }
 
   return {
-    ...corte,
-    estado: "corte_finalizado",
-    fecha_fin,
-    ...totales,
+    corte: { ...corte, estado: "corte_finalizado", fecha_fin, ...totales },
+    corregidas,
   };
 }
 
