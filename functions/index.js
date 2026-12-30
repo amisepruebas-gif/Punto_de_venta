@@ -44,8 +44,11 @@ const acceso = require("./lib/accesoCaja");
 const cm = require("./lib/cashbackMayoreo");
 const clienteEsp = require("./lib/clienteEspecial");
 const correccionVenta = require("./lib/correccionVenta");
+// Catálogo en línea de mayoreo: lógica pura en lib/catalogo.js.
+const cat = require("./lib/catalogo");
 // Pepper del PIN del cashback de mayoreo (HMAC). Con 10,000 PINs posibles,
-// sin este secreto un respaldo de la base se rompería al instante. Setear
+// sin este secreto un respaldo de la base se rompería al instante. También
+// protege las contraseñas del catálogo en línea. Setear
 // una sola vez con: firebase functions:secrets:set CASHBACK_PIN_PEPPER
 const CASHBACK_PIN_PEPPER = defineSecret("CASHBACK_PIN_PEPPER");
 // Código nuevo: FieldValue/Timestamp modulares. En el emulador de functions
@@ -4997,4 +5000,316 @@ exports.corregirVenta = onCall(OPC_CB, async (request) => {
     });
   }
   return {ok: true, ...r};
+});
+
+// ============================================================
+// Catálogo en línea para clientes de mayoreo
+// ============================================================
+// Página aparte (catalogo-web) donde el cliente ve los modelos y dice qué
+// quiere: no cobra, no aparta y no toca existencias. Admin arma carpetas y
+// modelos directo en Firestore (reglas) y sube `datos/_catalogo.version` con
+// cada cambio. El cliente es el mismo de la caja de mayoreo: de ahí salen su
+// nombre, sus precios y si su catálogo está prendido. Entra con su celular y
+// la contraseña que le da admin.
+// Lógica pura: lib/catalogo.js.
+
+const COL_CATALOGO_CARPETAS = `catalogo_carpetas${SUFFIX}`;
+const COL_CATALOGO_ARTICULOS = `catalogo_articulos${SUFFIX}`;
+const COL_CATALOGO_PEDIDOS = `catalogo_pedidos${SUFFIX}`;
+const COL_CATALOGO_ACCESOS = `catalogo_accesos${SUFFIX}`;
+const COL_CATALOGO_SESIONES = `catalogo_sesiones${SUFFIX}`;
+const COL_CATALOGO_INTENTOS = `catalogo_intentos${SUFFIX}`;
+
+const accesoRefCat = (nid, tel) => negRefCb(nid).collection(COL_CATALOGO_ACCESOS).doc(tel);
+const intentosTelCat = (nid, tel) => negRefCb(nid).collection(COL_CATALOGO_INTENTOS)
+    .doc(`tel_${cm.hashSesion(tel || "sin-telefono")}`);
+
+/** Lo que se guarda de una contraseña: nunca ella misma. */
+async function claveGuardadaCat(clave) {
+  const sal = cm.generarSal();
+  return {sal, claveHash: await cat.hashClave(CASHBACK_PIN_PEPPER.value(), sal, clave)};
+}
+
+/** Admin le da su contraseña a un cliente: la primera (y lo registra si no
+ *  estaba) o una nueva si la perdió. Solo se ve en esta respuesta. Su catálogo
+ *  queda prendido; la contraseña anterior deja de servir y se cierran sus
+ *  sesiones, pero sus pedidos se quedan. */
+exports.accesoCatalogo = onCall(OPC_CB_PIN, async (request) => {
+  const d = request.data || {};
+  requireAdminOrSuper(request.auth, d.negocioId);
+  const nid = d.negocioId;
+  const tel = clienteEsp.celular(d.telefono);
+  if (!tel) throw new HttpsError("invalid-argument", "El celular debe tener 10 números");
+  const clave = cat.generarClave();
+  const guardada = await claveGuardadaCat(clave);
+  const ahora = isoCb(Date.now());
+  const r = await db.runTransaction(async (tx) => {
+    const ref = clienteEspRef(nid, tel);
+    const accesoRef = accesoRefCat(nid, tel);
+    const [cs, as] = await Promise.all([tx.get(ref), tx.get(accesoRef)]);
+    const previo = cs.get("catalogo") || {desdeISO: ahora};
+    const catalogo = {
+      activo: true,
+      verPrecios: (typeof d.verPrecios === "boolean" ? d : previo).verPrecios !== false,
+      desdeISO: previo.desdeISO,
+    };
+    if (!cs.exists) {
+      const error = clienteEsp.validarRegistro({nombre: d.nombre, telefono: tel});
+      if (error) throw new HttpsError("invalid-argument", error);
+      tx.create(ref, {
+        telefono: tel, nombre: String(d.nombre).trim(), altaISO: ahora, sucursalAlta: "", catalogo,
+      });
+    } else {
+      tx.update(ref, {catalogo});
+    }
+    tx.set(accesoRef, {...guardada, gen: (as.get("gen") || 0) + 1, cambiadaISO: ahora});
+    tx.delete(intentosTelCat(nid, tel));
+    return {nuevo: !cs.exists, nombre: cs.exists ? cs.get("nombre") : String(d.nombre).trim()};
+  });
+  logger.info("catalogo_acceso", {tel4: tel.slice(-4), nuevo: r.nuevo});
+  return {clave, telefono: tel, ...r};
+});
+
+/** Revisa la contraseña. Como el PIN del cashback: el intento se cuenta ANTES
+ *  de revisarla, en la misma transacción que el bloqueo por celular y por IP,
+ *  y se tarda lo mismo exista o no el cliente. Devuelve su acceso, o null. */
+async function revisarClaveCat(request, nid, tel, clave) {
+  const ahoraMs = Date.now();
+  const ipRef = negRefCb(nid).collection(COL_CATALOGO_INTENTOS)
+      .doc(`ip_${cm.hashSesion(ipDeCb(request))}`);
+  const telRef = intentosTelCat(nid, tel);
+  const bloqueado = await db.runTransaction(async (tx) => {
+    const [i, t] = await Promise.all([tx.get(ipRef), tx.get(telRef)]);
+    const ip = i.exists ? i.data() : null;
+    const te = t.exists ? t.data() : null;
+    if (cm.ipBloqueada(ip, ahoraMs) || cm.bloqueado(te, ahoraMs)) return true;
+    tx.set(ipRef, cm.ipTrasFallo(ip, ahoraMs));
+    tx.set(telRef, cm.trasFallo(te, ahoraMs));
+    return false;
+  });
+  if (bloqueado) {
+    logger.warn("catalogo_clave_bloqueada", {tel4: tel ? tel.slice(-4) : null});
+    throw new HttpsError("resource-exhausted",
+        "Demasiados intentos. Espera un rato y vuelve a intentar, o pídenos otra contraseña.");
+  }
+  const as = tel ? await accesoRefCat(nid, tel).get() : null;
+  const acceso = as && as.exists ? as.data() : {sal: "0".repeat(32), claveHash: ""};
+  if (!await cat.claveCoincide(CASHBACK_PIN_PEPPER.value(), acceso, clave)) return null;
+  await db.runTransaction(async (tx) => {
+    const i = await tx.get(ipRef);
+    tx.delete(telRef);
+    // El acierto no cuenta como fallo de esa IP.
+    if (i.exists && (i.get("fallos") || 0) > 0) tx.update(ipRef, {fallos: i.get("fallos") - 1});
+  });
+  return acceso;
+}
+
+/** Sesión nueva para ese celular; de paso borra las que ya no sirven. */
+async function nuevaSesionCat(nid, tel, gen) {
+  const col = negRefCb(nid).collection(COL_CATALOGO_SESIONES);
+  const ahoraMs = Date.now();
+  const previas = (await col.where("telefono", "==", tel).get()).docs;
+  const sirven = previas
+      .filter((s) => s.get("gen") === gen && s.get("venceMs") > ahoraMs)
+      .sort((a, b) => b.get("venceMs") - a.get("venceMs"))
+      .slice(0, cat.MAX_SESIONES - 1);
+  const sesion = cm.generarSesion();
+  const lote = db.batch();
+  for (const s of previas) if (!sirven.includes(s)) lote.delete(s.ref);
+  lote.set(col.doc(cm.hashSesion(sesion)), {
+    telefono: tel, gen, venceMs: ahoraMs + cat.SESION_MS, creadoISO: isoCb(ahoraMs),
+  });
+  await lote.commit();
+  return sesion;
+}
+
+function exigirPrendidoCat(cliente) {
+  if (cliente.catalogo && cliente.catalogo.activo === true) return;
+  throw new HttpsError("permission-denied",
+      "Tu catálogo está apagado por ahora. Escríbenos por WhatsApp.", {apagado: true});
+}
+
+/** Quién está usando la página. Se revisa en cada llamada: al apagarle el
+ *  catálogo o darle otra contraseña, se queda fuera al momento. */
+async function sesionCat(d) {
+  const nid = negocioPublicoCb(d.negocioId);
+  const fuera = () => new HttpsError("unauthenticated", "Tu sesión terminó. Vuelve a entrar.");
+  if (typeof d.sesion !== "string" || d.sesion.length < 20 || d.sesion.length > 100) throw fuera();
+  const ref = negRefCb(nid).collection(COL_CATALOGO_SESIONES).doc(cm.hashSesion(d.sesion));
+  const s = await ref.get();
+  if (!s.exists) throw fuera();
+  const {telefono: tel, gen, venceMs} = s.data();
+  const [as, cs] = await db.getAll(accesoRefCat(nid, tel), clienteEspRef(nid, tel));
+  if (Date.now() >= venceMs || !as.exists || as.get("gen") !== gen || !cs.exists) {
+    await ref.delete().catch(() => {});
+    throw fuera();
+  }
+  exigirPrendidoCat(cs.data());
+  return {nid, tel, ref, venceMs, cliente: cs.data()};
+}
+
+// Carpetas y modelos en memoria: se vuelven a leer cuando admin cambia algo.
+const copiasCat = new Map();
+
+/** Lo que hoy está a la vista de los clientes. */
+async function vistaDeHoyCat(nid) {
+  const neg = negRefCb(nid);
+  const datos = neg.collection("datos_web_new_version");
+  const [v, cobros] = await db.getAll(datos.doc("_catalogo"), datos.doc("_cobrosEspeciales"));
+  const version = v.get("version") || 0;
+  let copia = copiasCat.get(nid);
+  if (!copia || copia.version !== version) {
+    const [carpetas, articulos] = await Promise.all([
+      neg.collection(COL_CATALOGO_CARPETAS).get(), neg.collection(COL_CATALOGO_ARTICULOS).get(),
+    ]);
+    copia = {
+      version,
+      carpetas: carpetas.docs.map((x) => x.data()),
+      articulos: articulos.docs.map((x) => x.data()),
+    };
+    copiasCat.set(nid, copia);
+  }
+  return cat.vistaCatalogo(copia, cobros.get("opciones"));
+}
+
+const verPreciosCat = (cliente) => cliente.catalogo.verPrecios !== false;
+
+/** El catálogo con los precios de ese cliente. Las carpetas y los modelos solo
+ *  van si la página no tiene ya esa versión. */
+async function catalogoParaCat(nid, cliente, versionVista) {
+  const vista = await vistaDeHoyCat(nid);
+  const version = cat.huella(vista);
+  const emulador = process.env.FIREBASE_STORAGE_EMULATOR_HOST;
+  const servidor = emulador ? `http://${emulador}` : "https://firebasestorage.googleapis.com";
+  return {
+    cliente: {
+      telefono: cliente.telefono, nombre: cliente.nombre || "", alias: cliente.alias || "",
+      verPrecios: verPreciosCat(cliente),
+    },
+    categorias: cat.categoriasDe(vista, cliente),
+    fotos: `${servidor}/v0/b/${admin.storage().bucket().name}/o/`,
+    negocioId: nid,
+    version,
+    ...(version === versionVista ? {} :
+      {contenido: {carpetas: vista.carpetas, articulos: vista.articulos}}),
+  };
+}
+
+/** Guarda el pedido con lo que cuesta hoy para ese cliente. */
+async function pedirCat({nid, tel, cliente}, d) {
+  const {error, pedido} = cat.leerPedido(d);
+  if (error) throw new HttpsError("invalid-argument", error);
+  const col = negRefCb(nid).collection(COL_CATALOGO_PEDIDOS);
+  const ref = col.doc(pedido.id);
+  const [previo, vista, pendientes] = await Promise.all([
+    ref.get(),
+    vistaDeHoyCat(nid),
+    col.where("telefono", "==", tel).where("estado", "==", "pendiente").count().get(),
+  ]);
+  const {renglones, faltan, piezas, totalCentavos} =
+    cat.armarRenglones(pedido.cantidades, vista, cliente.precios);
+  if (!previo.exists) {
+    if (faltan.length > 0) {
+      throw new HttpsError("failed-precondition", faltan.length === 1 ?
+        "Un modelo ya no está disponible. Lo quitamos: revisa tu pedido y mándalo otra vez." :
+        `${faltan.length} modelos ya no están disponibles. ` +
+        "Los quitamos: revisa tu pedido y mándalo otra vez.", {faltan});
+    }
+    if (pendientes.data().count >= cat.MAX_PENDIENTES) {
+      throw new HttpsError("resource-exhausted",
+          "Ya tienes muchos pedidos pendientes. Escríbenos por WhatsApp.");
+    }
+  }
+  const nuevo = {
+    id: pedido.id, telefono: tel, nombre: cliente.nombre || "", alias: pedido.alias,
+    ...(pedido.nota ? {nota: pedido.nota} : {}),
+    estado: "pendiente", creadoISO: isoCb(Date.now()), piezas, totalCentavos, renglones,
+  };
+  const guardado = await db.runTransaction(async (tx) => {
+    const ps = await tx.get(ref);
+    // El mismo pedido otra vez: se fue la red y la página lo volvió a mandar.
+    if (ps.exists) return ps.data();
+    tx.create(ref, nuevo);
+    if (cliente.alias !== pedido.alias) tx.update(clienteEspRef(nid, tel), {alias: pedido.alias});
+    return nuevo;
+  });
+  if (guardado.telefono !== tel) throw new HttpsError("already-exists", "Vuelve a mandar tu pedido");
+  if (guardado === nuevo) {
+    logger.info("catalogo_pedido", {tel4: tel.slice(-4), piezas, modelos: renglones.length});
+  }
+  return {pedido: cat.pedidoVisto(guardado, verPreciosCat(cliente))};
+}
+
+/** Los pedidos de ese cliente, el más nuevo primero. */
+async function pedidosCat({nid, tel, cliente}) {
+  const q = await negRefCb(nid).collection(COL_CATALOGO_PEDIDOS).where("telefono", "==", tel).get();
+  return {
+    pedidos: q.docs.map((p) => p.data())
+        .sort((a, b) => b.creadoISO.localeCompare(a.creadoISO))
+        .slice(0, 100)
+        .map((p) => cat.pedidoVisto(p, verPreciosCat(cliente))),
+  };
+}
+
+/** El cliente cambia su contraseña (pide la actual). Se cierran sus otros
+ *  aparatos; este sigue adentro con su sesión nueva. */
+async function cambiarClaveCat(request, {nid, tel}, d) {
+  const error = cat.validarClave(d.nueva, tel);
+  if (error) throw new HttpsError("invalid-argument", error);
+  const acceso = await revisarClaveCat(request, nid, tel, d.actual);
+  if (!acceso) throw new HttpsError("permission-denied", "Tu contraseña de ahora no es esa");
+  const guardada = await claveGuardadaCat(d.nueva);
+  const gen = acceso.gen + 1;
+  await db.runTransaction(async (tx) => {
+    const ref = accesoRefCat(nid, tel);
+    // Admin le dio otra mientras tanto: gana la de admin.
+    if ((await tx.get(ref)).get("gen") !== acceso.gen) {
+      throw new HttpsError("aborted", "Tu contraseña acaba de cambiar. Vuelve a entrar.");
+    }
+    tx.set(ref, {...guardada, gen, cambiadaISO: isoCb(Date.now())});
+  });
+  return {sesion: await nuevaSesionCat(nid, tel, gen)};
+}
+
+/** Todo lo que hace la página del cliente (pública, con sesión opaca y sin
+ *  Firebase Auth). Es una sola function para que la espera de la primera
+ *  llamada pase una vez y no en cada pantalla. */
+exports.catalogoCliente = onCall({
+  timeoutSeconds: 30, memory: "512MiB", concurrency: 10, maxInstances: 5,
+  secrets: [CASHBACK_PIN_PEPPER],
+}, async (request) => {
+  const d = request.data || {};
+  if (d.accion === "entrar") {
+    const nid = negocioPublicoCb(d.negocioId);
+    const tel = clienteEsp.celular(d.telefono);
+    const acceso = await revisarClaveCat(request, nid, tel, d.clave);
+    const cs = acceso ? await clienteEspRef(nid, tel).get() : null;
+    if (!cs || !cs.exists) {
+      throw new HttpsError("permission-denied", "Celular o contraseña incorrectos");
+    }
+    exigirPrendidoCat(cs.data());
+    const [sesion, catalogo] = await Promise.all([
+      nuevaSesionCat(nid, tel, acceso.gen), catalogoParaCat(nid, cs.data()),
+    ]);
+    return {sesion, catalogo};
+  }
+  if (d.accion === "salir") {
+    if (typeof d.sesion === "string" && d.sesion.length >= 20 && d.sesion.length <= 100) {
+      await negRefCb(negocioPublicoCb(d.negocioId)).collection(COL_CATALOGO_SESIONES)
+          .doc(cm.hashSesion(d.sesion)).delete();
+    }
+    return {ok: true};
+  }
+  const s = await sesionCat(d);
+  switch (d.accion) {
+    case "ver":
+      if (s.venceMs - Date.now() < cat.RENOVAR_MS) {
+        await s.ref.update({venceMs: Date.now() + cat.SESION_MS});
+      }
+      return catalogoParaCat(s.nid, s.cliente, d.version);
+    case "pedir": return pedirCat(s, d);
+    case "pedidos": return pedidosCat(s);
+    case "cambiarClave": return cambiarClaveCat(request, s, d);
+    default: throw new HttpsError("invalid-argument", "Acción desconocida");
+  }
 });

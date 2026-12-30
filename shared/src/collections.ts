@@ -83,6 +83,18 @@ export const COL_COMPRAS_CLIENTE_ESPECIAL = "compras";
 /** Índice único tarjeta (13 dígitos) → teléfono. Cerrado. */
 export const COL_TARJETAS_ESPECIALES = `tarjetas_especiales${SUFFIX}`;
 
+// Catálogo en línea para clientes de mayoreo — ver shared/src/catalogo.ts.
+// Scope por negocio. Carpetas y modelos solo los usa admin; al cliente se los
+// da el servidor (`catalogoCliente`), sin lo oculto y con sus precios.
+export const COL_CATALOGO_CARPETAS = `catalogo_carpetas${SUFFIX}`;
+export const COL_CATALOGO_ARTICULOS = `catalogo_articulos${SUFFIX}`;
+/** Pedidos: los crea el servidor y admin les cambia el estado. */
+export const COL_CATALOGO_PEDIDOS = `catalogo_pedidos${SUFFIX}`;
+/** Contraseñas (su hash), sesiones e intentos de la página. Cerrados. */
+export const COL_CATALOGO_ACCESOS = `catalogo_accesos${SUFFIX}`;
+export const COL_CATALOGO_SESIONES = `catalogo_sesiones${SUFFIX}`;
+export const COL_CATALOGO_INTENTOS = `catalogo_intentos${SUFFIX}`;
+
 // Chat — ver docs/14-chat-arquitectura.md
 export const COL_CHAT_GRUPOS = `chat_grupos${SUFFIX}`;
 export const COL_CHAT_DIRECTOS = `chat_directos${SUFFIX}`;
@@ -129,11 +141,16 @@ export const DOC_COBROS_ESPECIALES = "_cobrosEspeciales";
 /** Ajustes de los clientes de mayoreo (`ConfigClientesEspeciales`). Solo
  *  admin lo escribe (regla dedicada). */
 export const DOC_CLIENTES_ESPECIALES = "_clientesEspeciales";
+/** Versión del catálogo en línea. Shape: `{ version: number }`. Sube con cada
+ *  cambio de admin: así el servidor sabe cuándo volver a leerlo. */
+export const DOC_CATALOGO = "_catalogo";
 
 // Storage paths
 export const STORAGE_MEDIA_ARTICULOS = `media${SUFFIX}/articulos`;
 /** Fotos de lotes: `{raíz}/{negocioId}/{resurtidoId}/{archivo}`. */
 export const STORAGE_MEDIA_LOTES = `lotes_media${SUFFIX}`;
+/** Fotos del catálogo en línea: `{raíz}/{negocioId}/{fotoId}_{g|m}.webp`. */
+export const STORAGE_MEDIA_CATALOGO = `catalogo_media${SUFFIX}`;
 
 // ============================================================
 // Builders de paths completos
@@ -219,6 +236,10 @@ export const paths = {
     `${COL_NEGOCIOS}/${nid}/${COL_CLIENTES_ESPECIALES}/${tel}/${COL_COMPRAS_CLIENTE_ESPECIAL}`,
   configClientesEspeciales: (nid: string) =>
     `${COL_NEGOCIOS}/${nid}/${COL_DATOS}/${DOC_CLIENTES_ESPECIALES}`,
+  versionCatalogo: (nid: string) => `${COL_NEGOCIOS}/${nid}/${COL_DATOS}/${DOC_CATALOGO}`,
+  carpetasCatalogoCol: (nid: string) => `${COL_NEGOCIOS}/${nid}/${COL_CATALOGO_CARPETAS}`,
+  articulosCatalogoCol: (nid: string) => `${COL_NEGOCIOS}/${nid}/${COL_CATALOGO_ARTICULOS}`,
+  pedidosCatalogoCol: (nid: string) => `${COL_NEGOCIOS}/${nid}/${COL_CATALOGO_PEDIDOS}`,
   movimientosCashback: (nid: string, tel: string) =>
     `${COL_NEGOCIOS}/${nid}/${COL_CLIENTES_MAYOREO}/${tel}/${COL_MOVIMIENTOS_CASHBACK}`,
   zonasPrecioCol: (nid: string) => `${COL_NEGOCIOS}/${nid}/${COL_ZONAS_PRECIO}`,

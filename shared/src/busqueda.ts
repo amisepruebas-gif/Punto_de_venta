@@ -43,9 +43,9 @@ export function coincideConsulta(texto: string, consulta: string): boolean {
   return coincidePalabras(texto, palabrasDeConsulta(consulta));
 }
 
-/** La categoría y sus posibles singulares: "llaveros" → llavero;
- *  "pines" → pine, pin; "peluches" → peluche, peluch. */
-function formasCategoria(c: string): string[] {
+/** Una palabra (ya normalizada) y sus posibles singulares: "llaveros" →
+ *  llavero; "pines" → pine, pin; "peluches" → peluche, peluch. */
+export function formasCategoria(c: string): string[] {
   const formas = [c];
   if (c.length > 3 && c.endsWith("s")) formas.push(c.slice(0, -1));
   if (c.length > 4 && c.endsWith("es")) formas.push(c.slice(0, -2));

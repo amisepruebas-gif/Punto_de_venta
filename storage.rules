@@ -15,6 +15,7 @@ rules_version = '2';
 // Quién escribe hoy (detalle en docs/13-rules-pendientes-produccion.md):
 //   - admin-web y mercancia-web: imágenes de artículos.
 //   - admin-web y nodo-web: imágenes del chat nuevo.
+//   - admin-web: fotos del catálogo en línea de mayoreo.
 //   - mercancia-web (/enlace): fotos de lotes, desde un teléfono que entró
 //     con un enlace de fotos (rol `enlace`).
 //   - GOMU web (amisetienda-c7eab.web.app): imágenes en media/articulos.
@@ -90,6 +91,16 @@ service firebase.storage {
       allow get: if true;
       allow list, delete: if esStaffDeLaCaja();
       allow create, update: if esStaffDeLaCaja() && esImagenDeMenosDe(5);
+    }
+
+    // ---------- Catálogo en línea de mayoreo ----------
+    // catalogo_media_web_new_version/{negocio}/{foto al azar}_{g|m}.webp
+    // Las sube y las borra admin. La página del cliente las muestra por su
+    // nombre exacto: sin el id de la foto no se llega a ella, y no se listan.
+    match /catalogo_media_web_new_version/{negocioId}/{archivo} {
+      allow get: if true;
+      allow list, delete: if esAdminDelNegocio(negocioId);
+      allow create, update: if esAdminDelNegocio(negocioId) && esImagenDeMenosDe(2);
     }
 
     // ---------- Chat nuevo (nodo-web y admin-web) ----------

@@ -185,14 +185,15 @@ service cloud.firestore {
       // admin: de ahí sale el precio de los artículos «Solo mayoreo». Igual los
       // cobros especiales de la caja de mayoreo (_cobrosEspeciales): la caja
       // solo los lee y cobra con esos precios. Y el mínimo para que un cliente
-      // de mayoreo sea «de valor» (_clientesEspeciales).
+      // de mayoreo sea «de valor» (_clientesEspeciales). Lo mismo la versión del
+      // catálogo en línea (_catalogo).
       match /datos_web_new_version/{k} {
         allow read: if miembro(nid);
         allow write: if esAdmin(nid)
           || ((esNodo(nid) || esMercanciaEscribe(nid))
               && k != '_contadorFabricacion' && k != '_contadorEtiquetasLote'
               && k != '_preciosMayoreo' && k != '_cobrosEspeciales'
-              && k != '_clientesEspeciales');
+              && k != '_clientesEspeciales' && k != '_catalogo');
         // El programa de una impresora (acceso `imprimir`) aparta números de
         // etiquetas de lote al tomar una orden: sube el contador (de a lo más
         // 300) SOLO junto con esa orden. En la misma escritura la orden
@@ -616,15 +617,25 @@ service cloud.firestore {
       }
       // Clientes de la caja de mayoreo (aparte del cashback). Los registra y
       // les suma sus compras el servidor (callables y disparadores de ventas);
-      // admin solo les cambia el nombre, sus precios y si ya están en el grupo.
+      // admin solo les cambia el nombre, sus precios, si ya están en el grupo y,
+      // a los que ya tienen catálogo en línea, si está prendido y si ven precios.
       // Los leen admin y las cajas de las sucursales de mayoreo, que así los
       // reconocen y les cobran su precio sin internet. Las compras sumadas:
       // solo admin las lee. El índice de tarjetas: nadie desde las apps.
       match /clientes_especiales_web_new_version/{tel} {
+        function catalogoValido() {
+          let antes = resource.data.get('catalogo', null);
+          let ahora = request.resource.data.get('catalogo', null);
+          return antes == ahora
+            || (antes is map && ahora is map
+                && ahora.diff(antes).affectedKeys().hasOnly(['activo', 'verPrecios'])
+                && ahora.activo is bool && ahora.verPrecios is bool);
+        }
         allow read: if esAdmin(nid) || esNodoMayoreo(nid);
         allow update: if esAdmin(nid)
           && request.resource.data.diff(resource.data).affectedKeys()
-              .hasOnly(['nombre', 'precios', 'grupoISO'])
+              .hasOnly(['nombre', 'precios', 'grupoISO', 'catalogo'])
+          && catalogoValido()
           && request.resource.data.nombre is string
           && request.resource.data.nombre.size() > 0
           && request.resource.data.nombre.size() <= 60
@@ -637,6 +648,35 @@ service cloud.firestore {
         }
       }
       match /tarjetas_especiales_web_new_version/{codigo} {
+        allow read, write: if false;
+      }
+      // Catálogo en línea de mayoreo. Las carpetas y los modelos los arma admin;
+      // el cliente entra sin cuenta de Firebase y todo se lo da el servidor
+      // (function `catalogoCliente`), ya sin lo oculto y con sus precios. Los
+      // pedidos los crea el servidor: admin los ve y solo les cambia el estado.
+      // Contraseñas, sesiones e intentos: nadie desde las apps.
+      match /catalogo_carpetas_web_new_version/{id} {
+        allow read, write: if esAdmin(nid);
+      }
+      match /catalogo_articulos_web_new_version/{id} {
+        allow read, write: if esAdmin(nid);
+      }
+      match /catalogo_pedidos_web_new_version/{id} {
+        allow read: if esAdmin(nid);
+        allow update: if esAdmin(nid)
+          && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['estado', 'estadoISO'])
+          && request.resource.data.estado in ['pendiente', 'entregado', 'cancelado']
+          && request.resource.data.estadoISO is string;
+        allow create, delete: if false;
+      }
+      match /catalogo_accesos_web_new_version/{tel} {
+        allow read, write: if false;
+      }
+      match /catalogo_sesiones_web_new_version/{s} {
+        allow read, write: if false;
+      }
+      match /catalogo_intentos_web_new_version/{k} {
         allow read, write: if false;
       }
       // Fabricacion: lotes de produccion y reducciones con motivo. Inmutables

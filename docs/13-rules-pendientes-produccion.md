@@ -145,6 +145,7 @@ Quién escribe hoy (código revisado y listado del bucket de producción, 4-nov-
 |---|---|---|---|
 | `media_web_new_version/articulos/{id}.webp` y `{id}_{codigo}.webp` | admin-web, mercancia-web | admin/superadmin; mercancía (PIN → token con `role`) | sube, reemplaza, borra, pide la URL |
 | `chat_media_web_new_version/{negocio}/{chat}/{huella}.webp` | nodo-web (chat de su nodo), admin-web (grupos y directos) | nodo, admin, superadmin | sube y pide la URL |
+| `catalogo_media_web_new_version/{negocio}/{foto}_{g\|m}.webp` | admin-web (catálogo en línea de mayoreo) | admin, superadmin | sube y borra (menos de 2 MB); la página del cliente las ve por su nombre, sin sesión |
 | `media/articulos/{id}.{ext}` | GOMU web (`amisetienda-c7eab.web.app`) y chat de escritorio v1.6.2 | GOMU web: Google; escritorio: ninguna | sube y borra; hoy vacía (0 archivos) |
 | `chat_media/{chat}/{archivo}` | chat de escritorio GOMU v1.6.2 (Electron), ya no se usa | **ninguna** | subía cualquier archivo y pedía la URL; último: 30-abr-2026 |
 | `mensajes_media/`, carpetas viejas con ID, `fotos_articulos/`, `contnet_init_index/`, `web_index_y_vinculo/` | nadie hoy (apps viejas, 2020–2025) | — | solo se leen por URL |

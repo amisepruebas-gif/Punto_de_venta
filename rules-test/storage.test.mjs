@@ -111,6 +111,11 @@ const MB = 1024 * 1024;
 const soloLeer = { get: TODOS, list: NADIE, create: NADIE, encima: NADIE, update: NADIE, delete: NADIE };
 const cerrado = { get: NADIE, list: NADIE, create: NADIE, encima: NADIE, update: NADIE, delete: NADIE };
 const deArticulos = { get: TODOS, list: STAFF, create: STAFF, encima: STAFF, update: STAFF, delete: STAFF };
+// Catálogo en línea: las fotos se ven por su nombre (la página del cliente no
+// tiene sesión de Firebase); lo demás, solo admin de ese negocio.
+const deCatalogo = (admins) => ({
+  get: TODOS, list: admins, create: admins, encima: admins, update: admins, delete: admins,
+});
 const deChat = (miembros, admins) => ({
   get: miembros, list: miembros, create: miembros, encima: miembros, update: miembros, delete: admins,
 });
@@ -120,6 +125,9 @@ const ZONAS = [
   { nombre: "imágenes de artículos", base: "media_web_new_version/articulos", ...deArticulos },
   { nombre: "imágenes de artículos (subcarpeta)", base: "media_web_new_version/articulos/sub", ...deArticulos },
   { nombre: "media/articulos (GOMU web)", base: "media/articulos", ...deArticulos },
+  { nombre: "catálogo en línea de amise", base: `catalogo_media_web_new_version/${NID}`, ...deCatalogo(ADMIN_AMISE) },
+  { nombre: "catálogo en línea de otro negocio", base: `catalogo_media_web_new_version/${OTRO}`, ...deCatalogo(ADMIN_OTRO) },
+  { nombre: "catálogo en línea con subcarpeta de más", base: `catalogo_media_web_new_version/${NID}/sub`, ...soloLeer },
   { nombre: "chat nuevo de amise (grupo del nodo)", base: `chat_media_web_new_version/${NID}/n1`, ...deChat(CHAT_AMISE, ADMIN_AMISE) },
   { nombre: "chat nuevo de amise (chat directo)", base: `chat_media_web_new_version/${NID}/a1__c1`, ...deChat(CHAT_AMISE, ADMIN_AMISE) },
   { nombre: "chat nuevo de otro negocio", base: `chat_media_web_new_version/${OTRO}/n9`, ...deChat(CHAT_OTRO, ADMIN_OTRO) },
@@ -236,6 +244,16 @@ for (const r of ["admin", "mercancia", "superadmin"]) {
 }
 await caso("admin SÍ sube a media/articulos (GOMU web) en JPEG", () =>
   assertSucceeds(uploadBytes(en("admin", nuevo("media/articulos", "jpg")), BYTES, { contentType: "image/jpeg" })),
+);
+const CATALOGO = `catalogo_media_web_new_version/${NID}`;
+await caso("admin SÍ sube una foto de casi 2 MB al catálogo", () =>
+  assertSucceeds(uploadBytes(en("admin", nuevo(CATALOGO)), new Uint8Array(2 * MB - 1), WEBP)),
+);
+await caso("admin NO sube una foto de 2 MB o más al catálogo", () =>
+  assertFails(uploadBytes(en("admin", nuevo(CATALOGO)), new Uint8Array(2 * MB), WEBP)),
+);
+await caso("admin NO sube algo que no es imagen al catálogo", () =>
+  assertFails(uploadBytes(en("admin", nuevo(CATALOGO, "pdf")), BYTES, { contentType: "application/pdf" })),
 );
 for (const r of ["nodo", "admin", "colaborador"]) {
   await caso(`${r} NO sube algo que no es imagen al chat nuevo`, () =>

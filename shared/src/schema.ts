@@ -1240,6 +1240,10 @@ export type ClienteEspecial = {
    *  `compras`. */
   porDia?: { [dia: string]: number };
   ultimaCompraISO?: string;
+  /** Apodo con el que manda sus pedidos del catálogo en línea. */
+  alias?: string;
+  /** Su acceso al catálogo en línea; sin él, nunca se le ha dado. */
+  catalogo?: AccesoCatalogo;
 };
 
 /** Una venta sumada al historial de un cliente (`compras/{ventaId}`). Solo la
@@ -1268,6 +1272,86 @@ export type ClienteEspecialVenta = {
 export type ConfigClientesEspeciales = {
   /** «De valor»: el que compra más de esto cada 25 días en promedio. */
   valorPesos: number;
+};
+
+// ---------- Catálogo en línea para clientes de mayoreo ----------
+// Página aparte (catalogo-web) donde el cliente ve los modelos y manda
+// pedidos. No toca la caja ni las existencias. Ver shared/src/catalogo.ts.
+
+/** El acceso de un cliente, en `ClienteEspecial.catalogo`. Se crea con la
+ *  function `accesoCatalogo`; admin lo prende y lo apaga directo. */
+export type AccesoCatalogo = {
+  /** Apagado: no entra, y si estaba adentro se le cierra al momento. */
+  activo: boolean;
+  /** Ve sus precios. Apagado: ve el catálogo sin ningún precio. */
+  verPrecios: boolean;
+  desdeISO: string;
+};
+
+/** Carpeta (grupo) del catálogo: `catalogo_carpetas_web_new_version/{id}`. */
+export type CarpetaCatalogo = {
+  id: string;
+  nombre: string;
+  /** La carpeta que la contiene; null = está en el inicio. */
+  padreId: string | null;
+  etiquetas: string[];
+  /** Imagen de fondo que le puso admin (id de foto, tamaño mini). Sin ella se
+   *  ven 3 fotos de lo que tiene dentro. */
+  imagen?: string | null;
+  /** No la ven los clientes, ni lo que tiene dentro. */
+  oculta?: boolean;
+  creadoISO: string;
+};
+
+/** Modelo del catálogo: `catalogo_articulos_web_new_version/{id}`. No lleva
+ *  precio: sale de su categoría. */
+export type ArticuloCatalogo = {
+  id: string;
+  /** Opcional: sin nombre se muestra el de su categoría. */
+  nombre: string;
+  /** null = está en el inicio, fuera de carpetas. */
+  carpetaId: string | null;
+  /** Su categoría es un cobro especial (`CobroEspecial.id`). */
+  categoriaId: string;
+  etiquetas: string[];
+  /** Id de su foto en Storage (ver `rutaFotoCatalogo`). */
+  foto: string;
+  oculto?: boolean;
+  /** De qué archivo salió («nombre|tamaño»): si se vuelve a subir la misma
+   *  carpeta, no se repite. */
+  archivo?: string;
+  creadoISO: string;
+};
+
+export type EstadoPedidoCatalogo = "pendiente" | "entregado" | "cancelado";
+
+export type RenglonPedidoCatalogo = {
+  articuloId: string;
+  nombre: string;
+  foto: string;
+  categoriaId: string;
+  categoria: string;
+  cantidad: number;
+  /** Lo que costaba por pieza para ese cliente al pedirlo. */
+  precio: number;
+};
+
+/** Pedido de un cliente: `catalogo_pedidos_web_new_version/{id}`. Solo dice
+ *  qué quiere: no cobra ni aparta. Lo crea el servidor; admin le cambia el
+ *  estado. */
+export type PedidoCatalogo = {
+  id: string;
+  telefono: string;
+  nombre: string;
+  alias: string;
+  nota?: string;
+  estado: EstadoPedidoCatalogo;
+  creadoISO: string;
+  /** Cuándo admin le cambió el estado. */
+  estadoISO?: string;
+  piezas: number;
+  totalCentavos: number;
+  renglones: RenglonPedidoCatalogo[];
 };
 
 export type DireccionMovimientoExistencias = "bodega_a_tienda" | "tienda_a_bodega";

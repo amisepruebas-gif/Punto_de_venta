@@ -25,4 +25,5 @@ export * from "./corte";
 export * from "./transferencia";
 export * from "./pagoDividido";
 export * from "./clienteEspecial";
+export * from "./catalogo";
 export * from "./correccionVenta";
