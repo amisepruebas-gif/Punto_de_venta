@@ -101,7 +101,7 @@ export function ClientesDashboard() {
                         · {fechaCortaMX(Date.parse(c.altaISO))}
                         {" · "}
                         {sucursales.find((s) => s.sucursalId === c.sucursalAlta)?.nombre ??
-                          "Tienda"}
+                          (c.sucursalAlta ? "Tienda" : "Catálogo")}
                         {c.totalCentavos ? ` · compró ${pesosClienteEspecial(c.totalCentavos)}` : ""}
                       </span>
                     </p>

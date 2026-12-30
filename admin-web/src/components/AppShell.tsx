@@ -27,6 +27,8 @@ import {
   UserRound,
   Warehouse,
   Zap,
+  BookOpen,
+  ClipboardList,
 } from "lucide-react";
 import { signOut } from "firebase/auth";
 import { auth } from "@/firebase/config";
@@ -34,6 +36,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useNegocio } from "@/hooks/useNegocio";
 import { useChatNotifications } from "@/features/chat/useChatNotifications";
 import { useLotesListos } from "@/features/lotes/useLotesListos";
+import { usePedidosPendientes } from "@/features/catalogo-clientes/pedidosService";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useEffect } from "react";
@@ -44,11 +47,13 @@ type NavItem = {
   icon: React.ComponentType<{ className?: string }>;
   disabled?: boolean;
   /** Muestra un contador en vivo junto a la opción. */
-  contador?: "lotesListos";
+  contador?: "lotesListos" | "pedidosPendientes";
+  /** Solo se marca en su dirección exacta (hay otra opción que empieza igual). */
+  exacta?: boolean;
 };
 
 const NAV: NavItem[] = [
-  { to: "/", label: "Dashboard", icon: LayoutDashboard },
+  { to: "/", label: "Dashboard", icon: LayoutDashboard, exacta: true },
   { to: "/articulos", label: "Artículos", icon: Package },
   { to: "/categorias", label: "Categorías y géneros", icon: FolderTree },
   { to: "/ingreso-mercancia", label: "Ingreso", icon: Truck },
@@ -62,6 +67,13 @@ const NAV: NavItem[] = [
   { to: "/cashback-mayoreo", label: "Cashback mayoreo", icon: HandCoins },
   { to: "/cobros-especiales", label: "Cobros especiales", icon: Zap },
   { to: "/clientes-especiales", label: "Clientes mayoreo", icon: UserRound },
+  { to: "/catalogo", label: "Catálogo en línea", icon: BookOpen, exacta: true },
+  {
+    to: "/catalogo/pedidos",
+    label: "Pedidos del catálogo",
+    icon: ClipboardList,
+    contador: "pedidosPendientes",
+  },
   { to: "/reportes/mas-vendidos", label: "Más vendidos", icon: BarChart3 },
   { to: "/reportes/articulo", label: "Por artículo", icon: Package },
   { to: "/chat", label: "Chat", icon: MessageSquare },
@@ -89,7 +101,17 @@ export function AppShell() {
   const { negocio } = useNegocio();
   // Lotes que ya terminaron de armarse y esperan a que admin confirme el envío.
   const lotesListos = useLotesListos();
-  const contadores: Record<NonNullable<NavItem["contador"]>, number> = { lotesListos };
+  const pedidosPendientes = usePedidosPendientes();
+  const contadores: Record<NonNullable<NavItem["contador"]>, { n: number; dice: string }> = {
+    lotesListos: {
+      n: lotesListos,
+      dice: `${lotesListos} ${lotesListos === 1 ? "lote listo" : "lotes listos"} para confirmar el envío`,
+    },
+    pedidosPendientes: {
+      n: pedidosPendientes,
+      dice: `${pedidosPendientes} ${pedidosPendientes === 1 ? "pedido pendiente" : "pedidos pendientes"}`,
+    },
+  };
   const [mobileOpen, setMobileOpen] = useState(false);
   const loc = useLocation();
 
@@ -113,13 +135,13 @@ export function AppShell() {
         </Button>
       </div>
       <nav className="flex-1 space-y-1 overflow-y-auto p-3">
-        {NAV.map(({ to, label, icon: Icon, disabled, contador }) => {
-          const n = contador ? contadores[contador] : 0;
+        {NAV.map(({ to, label, icon: Icon, disabled, contador, exacta }) => {
+          const { n, dice } = contador ? contadores[contador] : { n: 0, dice: "" };
           return (
             <NavLink
               key={to}
               to={to}
-              end={to === "/"}
+              end={exacta}
               className={({ isActive }) =>
                 cn(
                   "flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors",
@@ -138,7 +160,7 @@ export function AppShell() {
               {n > 0 && (
                 <span
                   className="ml-auto rounded-full bg-violet-600 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-white"
-                  title={`${n} ${n === 1 ? "lote listo" : "lotes listos"} para confirmar el envío`}
+                  title={dice}
                 >
                   {n}
                 </span>

@@ -33,4 +33,6 @@ export const db: Firestore = initializeFirestore(app, {
   }),
 });
 export const storage: FirebaseStorage = getStorage(app);
+/** Para mostrar un archivo público por su ruta (ver `urlFotoCatalogo`). */
+export const STORAGE_URL = `https://firebasestorage.googleapis.com/v0/b/${firebaseConfig.storageBucket}/o/`;
 export const functions: Functions = getFunctions(app);

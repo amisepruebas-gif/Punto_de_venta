@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { useNegocio } from "@/hooks/useNegocio";
 import { useSucursales } from "@/features/sucursales/useSucursales";
 import { useCobrosEspeciales } from "@/features/mayoreo/cobrosEspecialesService";
+import { CatalogoDelCliente } from "@/features/catalogo-clientes/AccesoCatalogo";
 import {
   guardarNombreCliente,
   guardarPreciosCliente,
@@ -64,6 +65,7 @@ export function ClienteEspecialPage() {
         <>
           <Encabezado negocioId={negocioId} cliente={estado.cliente} />
           <Resumen negocioId={negocioId} e={estado} minimoPesos={minimoPesos} />
+          <CatalogoDelCliente negocioId={negocioId} cliente={estado.cliente} />
           <Precios key={telefono} negocioId={negocioId} cliente={estado.cliente} />
           <Compras key={`c-${telefono}`} telefono={telefono} />
         </>
@@ -147,7 +149,8 @@ function Encabezado({ negocioId, cliente }: { negocioId: string; cliente: Client
         <span>
           {cliente.tarjeta ? `· tarjeta ••${cliente.tarjeta.slice(-4)}` : "· sin tarjeta"} · se
           registró el {fechaCortaMX(Date.parse(cliente.altaISO))} en{" "}
-          {sucursales.find((s) => s.sucursalId === cliente.sucursalAlta)?.nombre ?? "tienda"}
+          {sucursales.find((s) => s.sucursalId === cliente.sucursalAlta)?.nombre ??
+            (cliente.sucursalAlta ? "tienda" : "el catálogo")}
         </span>
       </p>
     </div>

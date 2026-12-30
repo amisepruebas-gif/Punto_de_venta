@@ -74,6 +74,25 @@ export const fnCreateUser = callable<CreateUserInput, CreateUserOutput>(
   "createUser",
 );
 
+/** Contraseña del catálogo en línea para un cliente de mayoreo; lo registra
+ *  si su celular es nuevo. La contraseña solo viene en esta respuesta. */
+export type AccesoCatalogoInput = {
+  negocioId: string;
+  telefono: string;
+  /** Obligatorio si no está registrado. */
+  nombre?: string;
+  verPrecios?: boolean;
+};
+export type AccesoCatalogoOutput = {
+  clave: string;
+  telefono: string;
+  nombre: string;
+  nuevo: boolean;
+};
+export const fnAccesoCatalogo = callable<AccesoCatalogoInput, AccesoCatalogoOutput>(
+  "accesoCatalogo",
+);
+
 // ---- migrarDataLegacy ----
 export type MigrarDataLegacyInput = {
   negocioId: string;

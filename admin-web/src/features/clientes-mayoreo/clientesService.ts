@@ -137,6 +137,17 @@ export function useComprasCliente(
   return state;
 }
 
+/** Prende o apaga su catálogo en línea, o los precios en él. Al apagarlo se
+ *  queda fuera al momento. El acceso lo da la function `accesoCatalogo`. */
+export function cambiarCatalogoCliente(
+  negocioId: string,
+  telefono: string,
+  campo: "activo" | "verPrecios",
+  valor: boolean,
+): Promise<void> {
+  return updateDoc(refCliente(negocioId, telefono), { [`catalogo.${campo}`]: valor });
+}
+
 /** Cuántos días de invitaciones se ven, contando hoy. */
 export const DIAS_INVITACIONES = 7;
 

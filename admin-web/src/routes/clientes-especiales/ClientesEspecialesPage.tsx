@@ -1,6 +1,6 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Search, UserRound } from "lucide-react";
+import { BookOpen, Search, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useNegocio } from "@/hooks/useNegocio";
@@ -13,6 +13,7 @@ import {
   Semaforo,
   textoPromedio,
 } from "@/features/clientes-mayoreo/EstadoClienteUI";
+import { AccesoDialog } from "@/features/catalogo-clientes/AccesoCatalogo";
 import {
   avisosDeClientes,
   clientesNuevos,
@@ -62,8 +63,10 @@ function filtrar(estados: EstadoCliente[], filtro: Filtro): EstadoCliente[] {
  */
 export function ClientesEspecialesPage() {
   const { estados, minimoPesos, loading, error } = useClientesMayoreo();
+  const { negocioId } = useNegocio();
   const [params, setParams] = useSearchParams();
   const [busca, setBusca] = useState("");
+  const [dandoAcceso, setDandoAcceso] = useState(false);
   const filtro = FILTROS.find((f) => f.id === params.get("ver"))?.id ?? "todos";
 
   const filas = useMemo(() => {
@@ -81,17 +84,32 @@ export function ClientesEspecialesPage() {
 
   return (
     <div className="container max-w-5xl space-y-4 py-6">
-      <div className="flex items-start gap-3">
+      <div className="flex flex-wrap items-start gap-3 sm:flex-nowrap">
         <UserRound className="mt-1 h-5 w-5 text-muted-foreground" />
-        <div className="space-y-2">
+        <div className="min-w-0 flex-1 space-y-2">
           <h1 className="text-2xl font-bold tracking-tight">Clientes mayoreo</h1>
           <p className="max-w-2xl text-sm text-muted-foreground">
-            Se registran en la caja de mayoreo con su celular. Toca uno para ver su
-            historial y ponerle sus precios.
+            Se registran en la caja de mayoreo con su celular, o aquí al darles su catálogo. Toca
+            uno para ver su historial y ponerle sus precios.
           </p>
           <MinimoValor actual={minimoPesos} />
         </div>
+        <Button
+          className="w-full shrink-0 sm:w-auto"
+          onClick={() => setDandoAcceso(true)}
+          disabled={loading}
+        >
+          <BookOpen className="mr-2 h-4 w-4" />
+          Dar catálogo
+        </Button>
       </div>
+      {dandoAcceso && negocioId && (
+        <AccesoDialog
+          negocioId={negocioId}
+          clientes={estados.map((e) => e.cliente)}
+          onCerrar={() => setDandoAcceso(false)}
+        />
+      )}
 
       <div className="flex flex-wrap gap-2" role="group" aria-label="Ver">
         {FILTROS.map((f) => (
@@ -146,6 +164,7 @@ export function ClientesEspecialesPage() {
                       {telefonoLegible(e.cliente.telefono)}
                       {e.cliente.tarjeta ? ` · tarjeta ••${e.cliente.tarjeta.slice(-4)}` : ""}
                       {e.cliente.grupoISO ? "" : " · falta en el grupo"}
+                      {e.cliente.catalogo?.activo ? " · con catálogo" : ""}
                     </p>
                   </div>
                   <EtiquetaValor e={e} />
