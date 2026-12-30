@@ -1,0 +1,13 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html {
+  color: #151f2b;
+  -webkit-tap-highlight-color: transparent;
+}
+/* Azul a morado, muy claro: se alcanza a ver a través del vidrio. */
+body {
+  min-height: 100dvh;
+  background: linear-gradient(165deg, #e9f7fe, #f3f5f9 45%, #f4eefa) fixed;
+}

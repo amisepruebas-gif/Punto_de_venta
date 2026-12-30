@@ -8,7 +8,8 @@
         "admin": ["amise-admin"],
         "nodo": ["amise-nodo"],
         "mercancia": ["amise-mercancia"],
-        "cashback": ["amise-cashback"]
+        "cashback": ["amise-cashback"],
+        "catalogo": ["amise-catalogo"]
       }
     }
   }
