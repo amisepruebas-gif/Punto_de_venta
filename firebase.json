@@ -25,7 +25,13 @@
       "target": "admin",
       "public": "admin-web/dist",
       "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
-      "rewrites": [{ "source": "**", "destination": "/index.html" }],
+      "rewrites": [
+        {
+          "source": "/mini/**",
+          "function": { "functionId": "miniatura", "region": "us-central1" }
+        },
+        { "source": "**", "destination": "/index.html" }
+      ],
       "headers": [
         {
           "source": "**/*.@(js|css|woff2|svg)",

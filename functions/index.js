@@ -46,6 +46,8 @@ const clienteEsp = require("./lib/clienteEspecial");
 const correccionVenta = require("./lib/correccionVenta");
 // Catálogo en línea de mayoreo: lógica pura en lib/catalogo.js.
 const cat = require("./lib/catalogo");
+// Fotos de artículos en chico (lib/miniatura.js).
+const mini = require("./lib/miniatura");
 // Pepper del PIN del cashback de mayoreo (HMAC). Con 10,000 PINs posibles,
 // sin este secreto un respaldo de la base se rompería al instante. También
 // protege las contraseñas del catálogo en línea. Setear
@@ -5311,5 +5313,30 @@ exports.catalogoCliente = onCall({
     case "pedidos": return pedidosCat(s);
     case "cambiarClave": return cambiarClaveCat(request, s, d);
     default: throw new HttpsError("invalid-argument", "Acción desconocida");
+  }
+});
+
+/** GET /mini/<foto>: la foto de un artículo en chico. Pública, como las
+ *  originales (storage.rules). Se pide por el Hosting de admin (firebase.json)
+ *  y su CDN la guarda: aquí llega una vez por foto. La dirección trae
+ *  `?v=<token>`, que cambia al reemplazar la foto; por eso dura un año. */
+exports.miniatura = onRequest({
+  timeoutSeconds: 30, memory: "512MiB", concurrency: 20, maxInstances: 3,
+}, async (req, res) => {
+  const ruta = mini.rutaDeFoto(req.path);
+  if (!ruta || !["GET", "HEAD"].includes(req.method)) {
+    res.status(404).end();
+    return;
+  }
+  try {
+    const [original] = await admin.storage().bucket().file(ruta).download();
+    const foto = await mini.reducir(original);
+    res.set("Cache-Control", "public, max-age=31536000, s-maxage=31536000, immutable")
+        .type("image/webp").send(foto);
+  } catch (err) {
+    // Sin miniatura, admin muestra la foto completa.
+    const falta = err.code === 404;
+    if (!falta) logger.error("miniatura", {ruta, error: err.message});
+    res.set("Cache-Control", "no-store").status(falta ? 404 : 500).end();
   }
 });
