@@ -11,10 +11,8 @@ import { cn } from "@/lib/utils";
 import {
   FILTRO_SIN,
   clasificacionVigente,
-  coincidePalabras,
   estadoPrecioMenudeo,
   normalizarEtiqueta,
-  normalizarTexto,
   palabrasDeConsulta,
   pasaFiltrosVigente,
   resolverEscalones,
@@ -28,15 +26,17 @@ import {
 /** Filtro por tipo: con precio de mayoreo (incluye el legacy de un
  *  escalón, para revisarlo), "solo mayoreo" o fabricados. */
 type FiltroTipo = "" | "mayoreo" | "solo" | "fabricado";
+import { resolverTrios, StockTrio, trioDeArticulo } from "@/features/articulos/stockHelpers";
 import {
-  resolverTrios,
-  StockTrio,
-  sumarTrios,
-  TRIO_VACIO,
-} from "@/features/articulos/stockHelpers";
+  coincidencia,
+  indexarArticulos,
+  nombresClasificacion,
+} from "@/features/articulos/buscarArticulos";
 import { ArticulosSearchBar } from "@/features/articulos/ArticulosSearchBar";
+import { FotoArticulo } from "@/features/articulos/FotoArticulo";
 import { ExistenciasSucursalEditor } from "@/features/articulos/ExistenciasSucursalEditor";
 import { AsignarEnBloqueDialog } from "@/features/articulos/AsignarEnBloqueDialog";
+import { useTandas } from "@/hooks/useTandas";
 
 /** "(sin …)": sin el dato o con un id que ya no existe (`FILTRO_SIN`). */
 const FILTRO_SIN_CATEGORIA = FILTRO_SIN;
@@ -142,13 +142,10 @@ export function ArticulosPage() {
     [loadingCategorias, loadingGeneros, errorGeneros, categorias, subcategorias, generos],
   );
   const nombres = useMemo(
-    () => ({
-      categoria: new Map(categorias.map((c) => [c.categoriaId, c.nombre])),
-      subcategoria: new Map(subcategorias.map((sc) => [sc.subcategoriaId, sc.nombre])),
-      genero: new Map(generos.map((g) => [g.generoId, g.nombre])),
-    }),
+    () => nombresClasificacion(categorias, subcategorias, generos),
     [categorias, subcategorias, generos],
   );
+  const indice = useMemo(() => indexarArticulos(articulos, nombres), [articulos, nombres]);
   /** "Llavero · Anime" para la tarjeta. */
   function textoClasificacion(a: Articulo): string {
     return [
@@ -168,7 +165,8 @@ export function ArticulosPage() {
       generoId: filtroGenero || undefined,
       etiqueta: filtroEtiqueta || undefined,
     };
-    return articulos.filter((a) => {
+    const pasan = indice.filter((ix) => {
+      const a = ix.articulo;
       // Categoría, subcategoría, género y etiqueta
       if (!pasaFiltrosVigente(clasificacionVigente(a, catalogos), filtros)) {
         return false;
@@ -186,25 +184,10 @@ export function ArticulosPage() {
       }
       if (filtroTipo === "solo" && !a.soloMayoreo) return false;
       if (filtroTipo === "fabricado" && !a.fabricado) return false;
-      // Texto libre: por palabras y sin acentos, también por el nombre de la
-      // categoría, la subcategoría y el género.
-      if (palabras.length === 0) return true;
-      const texto = normalizarTexto(
-        [
-          a.nombre,
-          a.sigla,
-          a.id,
-          a.referencia,
-          ...(a.etiquetas ?? []),
-          a.categoriaId ? nombres.categoria.get(a.categoriaId) : "",
-          a.subcategoriaId ? nombres.subcategoria.get(a.subcategoriaId) : "",
-          a.generoId ? nombres.genero.get(a.generoId) : "",
-        ]
-          .filter(Boolean)
-          .join(" "),
-      );
-      return coincidePalabras(texto, palabras);
+      // Texto libre: la misma búsqueda que la ventana de resultados.
+      return coincidencia(ix, palabras) !== false;
     });
+    return pasan.map((ix) => ix.articulo);
   }, [
     q,
     filtroCategoria,
@@ -213,10 +196,30 @@ export function ArticulosPage() {
     filtroEtiqueta,
     filtroVariaciones,
     filtroTipo,
-    articulos,
+    indice,
     catalogos,
-    nombres,
   ]);
+
+  // Primero los que no tienen variaciones y luego un bloque por cada uno que sí.
+  const [sinVariaciones, conVariaciones] = useMemo(
+    () => [
+      resultados.filter((a) => !a.subvariaciones?.length),
+      resultados.filter((a) => !!a.subvariaciones?.length),
+    ],
+    [resultados],
+  );
+  const { cuantos, centinela } = useTandas(
+    resultados.length,
+    [
+      q,
+      filtroCategoria,
+      filtroSubcategoria,
+      filtroGenero,
+      filtroEtiqueta,
+      filtroVariaciones,
+      filtroTipo,
+    ].join("|"),
+  );
 
   const seleccionados = useMemo(
     () => (seleccion.size === 0 ? [] : articulos.filter((a) => seleccion.has(a.id))),
@@ -312,12 +315,14 @@ export function ArticulosPage() {
         </p>
       )}
 
-      {/* Buscador + autocomplete. `q` controlado para que también filtre la
-          lista de abajo. El componente maneja su propio dropdown / highlight. */}
+      {/* Abre la ventana con todos los resultados. Al cerrarla, lo escrito se
+          queda aquí y filtra la lista de abajo. */}
       <ArticulosSearchBar
         q={q}
         onQChange={setQ}
         filtroSucursal={filtroSucursal}
+        datos={{ indice, cargando: loading, defaultSucursalId }}
+        soloFiltrar={seleccionando || editandoExistencias}
       />
 
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
@@ -478,7 +483,7 @@ export function ArticulosPage() {
           permiteBodega={!!sucursalFiltro.modoMayoreo}
           onCerrar={() => setEditandoExistencias(false)}
         />
-      ) : loading ? (
+      ) : loading && articulos.length === 0 ? (
         <p className="py-8 text-center text-sm text-muted-foreground">
           Cargando…
         </p>
@@ -503,35 +508,32 @@ export function ArticulosPage() {
       ) : (
         <div className="space-y-4">
           {/* Artículos sin variaciones — grid clásico de cards. */}
-          {resultados.filter((a) => !a.subvariaciones?.length).length > 0 && (
+          {sinVariaciones.length > 0 && (
             <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-              {resultados
-                .filter((a) => !a.subvariaciones?.length)
-                .map((a) => (
-                  <ArticuloCard
-                    key={a.id}
-                    articulo={a}
-                    filtroSucursal={filtroSucursal}
-                    defaultSucursalId={defaultSucursalId}
-                    clasificacion={textoClasificacion(a)}
-                    seleccion={seleccionDe(a.id)}
-                  />
-                ))}
+              {sinVariaciones.slice(0, cuantos).map((a) => (
+                <ArticuloCard
+                  key={a.id}
+                  articulo={a}
+                  filtroSucursal={filtroSucursal}
+                  defaultSucursalId={defaultSucursalId}
+                  clasificacion={textoClasificacion(a)}
+                  seleccion={seleccionDe(a.id)}
+                />
+              ))}
             </div>
           )}
           {/* Artículos con variaciones — uno por bloque, padre como header. */}
-          {resultados
-            .filter((a) => (a.subvariaciones?.length ?? 0) > 0)
-            .map((a) => (
-              <ArticuloConVariaciones
-                key={a.id}
-                articulo={a}
-                filtroSucursal={filtroSucursal}
-                defaultSucursalId={defaultSucursalId}
-                clasificacion={textoClasificacion(a)}
-                seleccion={seleccionDe(a.id)}
-              />
-            ))}
+          {conVariaciones.slice(0, Math.max(0, cuantos - sinVariaciones.length)).map((a) => (
+            <ArticuloConVariaciones
+              key={a.id}
+              articulo={a}
+              filtroSucursal={filtroSucursal}
+              defaultSucursalId={defaultSucursalId}
+              clasificacion={textoClasificacion(a)}
+              seleccion={seleccionDe(a.id)}
+            />
+          ))}
+          <div ref={centinela} />
         </div>
       )}
 
@@ -608,13 +610,6 @@ function EnlaceOSeleccion({
  * (no clickeable como item vendible — su id está inhabilitado al escaneo
  * cuando `usaSubvariacionesV2` está activo) y cada variación se muestra
  * como tarjeta debajo.
- *
- * Trio del header: SE CALCULA sumando los trios de las subvariaciones,
- * NO leyendo del padre. Motivo: `resurtidoService` sólo actualiza el
- * snapshot del padre (`cantidad`/`cantidadBodega`) cuando el destino es
- * la sucursal default; nunca toca `articulo.cantidadPorSucursal[sid]`
- * para artículos con variaciones. Leer del padre directamente subcuenta
- * silenciosamente cuando hay stock recibido en sucursales no-default.
  */
 function ArticuloConVariaciones({
   articulo,
@@ -630,10 +625,7 @@ function ArticuloConVariaciones({
   seleccion?: Seleccion;
 }) {
   const subs = articulo.subvariaciones ?? [];
-  const trio = subs.reduce(
-    (acc, sv) => sumarTrios(acc, resolverTrios(sv, filtroSucursal, defaultSucursalId)),
-    TRIO_VACIO,
-  );
+  const trio = trioDeArticulo(articulo, filtroSucursal, defaultSucursalId);
   return (
     <section
       className={cn(
@@ -694,18 +686,7 @@ function SubvariacionCard({
     "group flex flex-col overflow-hidden rounded-md border bg-background text-left transition-colors hover:bg-accent/50";
   const contenido = (
     <>
-      {imagen ? (
-        <img
-          src={imagen}
-          alt={sv.nombre}
-          className="h-24 w-full object-cover"
-          loading="lazy"
-        />
-      ) : (
-        <div className="flex h-24 items-center justify-center bg-muted">
-          <Package className="h-6 w-6 text-muted-foreground/40" />
-        </div>
-      )}
+      <FotoArticulo url={imagen} alt={sv.nombre} className="h-24 w-full" />
       <div className="flex flex-1 flex-col gap-0.5 p-2">
         <p className="line-clamp-1 text-sm font-medium">{sv.nombre}</p>
         <p className="truncate text-[10px] font-mono text-muted-foreground">
@@ -755,18 +736,7 @@ function ArticuloCard({
       seleccion={seleccion}
       className="group flex flex-col overflow-hidden rounded-lg border bg-card transition-colors hover:bg-accent/50"
     >
-      {articulo.imagenUrl ? (
-        <img
-          src={articulo.imagenUrl}
-          alt={articulo.nombre}
-          className="h-32 w-full object-cover"
-          loading="lazy"
-        />
-      ) : (
-        <div className="flex h-32 items-center justify-center bg-muted">
-          <Package className="h-8 w-8 text-muted-foreground/40" />
-        </div>
-      )}
+      <FotoArticulo url={articulo.imagenUrl} alt={articulo.nombre} className="h-32 w-full" />
       <div className="flex flex-1 flex-col gap-1 p-3">
         <p className="line-clamp-2 font-medium">{articulo.nombre}</p>
         <p className="text-xs text-muted-foreground">

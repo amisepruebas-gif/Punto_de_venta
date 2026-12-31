@@ -1,166 +1,89 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { Search, X } from "lucide-react";
 import { useArticulos } from "@/features/articulos/useArticulos";
+import { useCategorias } from "@/features/categorias/useCategorias";
+import { useGeneros } from "@/features/categorias/useGeneros";
 import { useSucursales } from "@/features/sucursales/useSucursales";
+import { useCapa } from "@/hooks/useCapa";
 import { useNegocio } from "@/hooks/useNegocio";
 import { Input } from "@/components/ui/input";
-import type { Articulo } from "@shared";
-import { resolverTrios, StockTrio, TRIO_VACIO } from "./stockHelpers";
+import { resolverSucursalDefaultId } from "@shared";
+import { indexarArticulos, nombresClasificacion } from "./buscarArticulos";
+import { BuscadorArticulos, type RecuerdoBusqueda } from "./BuscadorArticulos";
 
-const MAX_SUGERENCIAS = 6;
-
-/**
- * Entry del índice de autocomplete — mismo shape conceptual que el de
- * nodo-web/useArticulos. Cuando un artículo tiene variaciones, el padre
- * NO entra y cada variación entra como su propia fila. Cuando no tiene,
- * entra el padre.
- */
-type SearchEntry = {
-  kind: "articulo" | "variacion";
-  idPadre: string;
-  subvariacionCodigo?: string;
-  subvariacionNombre?: string;
-  titulo: string;
-  /** texto en lowercase para `includes` */
-  blob: string;
-};
+type PropsBuscador = ComponentProps<typeof BuscadorArticulos>;
 
 type Props = {
   /** Cuando `true`, el contenedor usa `position: sticky` para mantenerse
    *  visible al hacer scroll dentro del `<main>` de AppShell. Útil en la
    *  página de edición para no perder el buscador al recorrer el form. */
   sticky?: boolean;
-  /** Filtro de sucursal a aplicar al trío de stock del dropdown. Cuando
-   *  la search bar se monta en una página que no tiene este filtro (p. ej.
-   *  el editor de artículo), el caller pasa `""` y el trío muestra el
-   *  total sobre todas las sucursales. */
+  /** Sucursal de la existencia que muestran los resultados ("" = todas). */
   filtroSucursal?: string;
-  /** Texto de fondo del input. */
-  placeholder?: string;
-  /** Modo controlado: si se pasan, el caller maneja `q` (útil en
-   *  `ArticulosPage` donde el mismo texto también filtra la lista de
-   *  abajo). Si se omiten, la barra es self-contained — el editor lo usa
-   *  así porque no hay lista que filtrar. */
+  /** Modo controlado: el caller maneja `q`. En `ArticulosPage` el mismo texto
+   *  filtra la lista de abajo. */
   q?: string;
   onQChange?: (q: string) => void;
+  /** Los artículos, si la página ya los tiene. Si no, se piden al abrir. */
+  datos?: Pick<PropsBuscador, "indice" | "cargando" | "defaultSucursalId">;
+  /** Sin ventana: lo escrito solo filtra la lista (al seleccionar artículos o
+   *  al editar existencias se trabaja sobre ella). */
+  soloFiltrar?: boolean;
 };
 
 /**
- * Buscador con autocomplete usado tanto en la página de lista
- * (`ArticulosPage`) como en la de edición (`ArticuloEditPage`). Click en
- * una sugerencia que sea variación agrega `?sub=v-NN-XXX` al navegar; el
- * editor lo lee y expande + scrollea a esa sub.
+ * Barra de búsqueda de la lista (`ArticulosPage`) y de la ficha
+ * (`ArticuloEditPage`). Al tocarla se abre la ventana con todos los resultados
+ * (`BuscadorArticulos`); al cerrarla, lo escrito se queda en la barra.
  */
 export function ArticulosSearchBar({
   sticky,
   filtroSucursal = "",
-  placeholder = "Buscar por nombre, sigla, ID, referencia o etiqueta…",
   q: qProp,
   onQChange,
+  datos,
+  soloFiltrar,
 }: Props) {
-  const navigate = useNavigate();
-  const { articulos, loading } = useArticulos();
-  const { sucursales } = useSucursales();
-  const { negocio } = useNegocio();
+  const [qPropia, setQPropia] = useState("");
+  const q = qProp ?? qPropia;
+  const setQ = onQChange ?? setQPropia;
+  const barra = useRef<HTMLInputElement>(null);
+  const { abierta, abrir, cerrar, recuerdo, recordar } =
+    useCapa<RecuerdoBusqueda>("buscar-articulos");
+  const [inicial, setInicial] = useState("");
+  const escrito = useRef("");
+  const eligio = useRef(false);
 
-  // Default fallback igual que ArticulosPage: si el negocio no define
-  // `sucursalDefaultId`, la primera sucursal alfabéticamente actúa como
-  // default (contrato legacy del schema).
-  const defaultSucursalId = useMemo(() => {
-    if (negocio?.sucursalDefaultId) return negocio.sucursalDefaultId;
-    const ids = sucursales.map((s) => s.sucursalId).sort();
-    return ids[0];
-  }, [negocio?.sucursalDefaultId, sucursales]);
-
-  // Soporta los dos modos: controlled (caller maneja q) y self-contained.
-  const [internalQ, setInternalQ] = useState("");
-  const q = qProp ?? internalQ;
-  const setQ = (v: string) => {
-    if (onQChange) onQChange(v);
-    else setInternalQ(v);
-  };
-  const [autocompleteOpen, setAutocompleteOpen] = useState(false);
-  const [highlight, setHighlight] = useState(0);
-  const wrapRef = useRef<HTMLDivElement>(null);
-
-  // Índice de búsqueda — artículos sin variaciones entran como `articulo`,
-  // con variaciones entran SOLO las variaciones (el padre se omite).
-  const searchIndex = useMemo<SearchEntry[]>(() => {
-    const out: SearchEntry[] = [];
-    for (const a of articulos) {
-      const subs = a.subvariaciones ?? [];
-      const blobBase = `${a.nombre ?? ""} ${a.sigla ?? ""} ${a.id ?? ""} ${
-        a.referencia ?? ""
-      } ${(a.etiquetas ?? []).join(" ")}`.toLowerCase();
-      if (subs.length > 0) {
-        for (const sv of subs) {
-          out.push({
-            kind: "variacion",
-            idPadre: a.id,
-            subvariacionCodigo: sv.codigo,
-            subvariacionNombre: sv.nombre,
-            titulo: `${a.nombre} — ${sv.nombre}`,
-            blob: `${blobBase} ${sv.nombre ?? ""} ${
-              sv.codigo ?? ""
-            } ${sv.referencia ?? ""}`.toLowerCase(),
-          });
-        }
-      } else {
-        out.push({
-          kind: "articulo",
-          idPadre: a.id,
-          titulo: a.nombre,
-          blob: blobBase,
-        });
-      }
-    }
-    return out;
-  }, [articulos]);
-
-  const byId = useMemo(() => {
-    const m = new Map<string, Articulo>();
-    for (const a of articulos) m.set(a.id, a);
-    return m;
-  }, [articulos]);
-
-  const sugerencias = useMemo<SearchEntry[]>(() => {
-    const s = q.trim().toLowerCase();
-    if (!s) return [];
-    return searchIndex
-      .filter((e) => e.blob.includes(s))
-      .slice(0, MAX_SUGERENCIAS);
-  }, [q, searchIndex]);
-
-  useEffect(() => {
-    setHighlight(0);
-  }, [q]);
-
-  // Click fuera del wrapper cierra el dropdown.
-  useEffect(() => {
-    function onClick(e: MouseEvent) {
-      if (!wrapRef.current?.contains(e.target as Node)) {
-        setAutocompleteOpen(false);
-      }
-    }
-    window.addEventListener("mousedown", onClick);
-    return () => window.removeEventListener("mousedown", onClick);
-  }, []);
-
-  function elegirSugerencia(idx: number) {
-    const entry = sugerencias[idx];
-    if (!entry) return;
-    setAutocompleteOpen(false);
-    setQ("");
-    // Si el match es una subvariación específica, propagamos el código por
-    // query (`?sub=v-NN-XXX`). ArticuloEditPage lo lee y le pide al
-    // SubvariacionesEditor que expanda + scrollee a esa sub. Match al
-    // padre (por nombre/sigla/id) no agrega el query.
-    const sub = entry.subvariacionCodigo
-      ? `?sub=${encodeURIComponent(entry.subvariacionCodigo)}`
-      : "";
-    navigate(`/articulos/${entry.idPadre}${sub}`);
+  function abrirCon(texto: string) {
+    setInicial(texto);
+    abrir();
   }
+
+  // Se cierre como se cierre (también con «atrás»).
+  const estaba = useRef(abierta);
+  useEffect(() => {
+    if (estaba.current && !abierta) {
+      setQ(eligio.current ? "" : escrito.current);
+      // Con el dedo no: volvería a salir el teclado.
+      if (!eligio.current && window.matchMedia("(pointer: fine)").matches) barra.current?.focus();
+    }
+    estaba.current = abierta;
+    eligio.current = false;
+  }, [abierta, setQ]);
+
+  const comunes = {
+    filtroSucursal,
+    inicial,
+    recuerdo,
+    onTexto: useCallback((t: string) => {
+      escrito.current = t;
+    }, []),
+    onSalir: (r: RecuerdoBusqueda) => {
+      eligio.current = true;
+      recordar(r);
+    },
+    onCerrar: cerrar,
+  };
 
   // Contenedor sticky: el `<main>` de AppShell es el scroll-host. Con
   // `top-0` el buscador queda flush contra la parte superior del área de
@@ -174,119 +97,66 @@ export function ArticulosSearchBar({
 
   return (
     <div className={wrapperClass}>
-      <div ref={wrapRef} className="relative">
+      <div className="relative">
         <Search className="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
         <Input
+          ref={barra}
           value={q}
-          onChange={(e) => {
-            setQ(e.target.value);
-            setAutocompleteOpen(true);
-          }}
-          onFocus={() => setAutocompleteOpen(true)}
+          onClick={soloFiltrar ? undefined : () => abrirCon(q)}
+          onChange={(e) => (soloFiltrar ? setQ : abrirCon)(e.target.value)}
           onKeyDown={(e) => {
-            if (!sugerencias.length) {
-              if (e.key === "Escape") setAutocompleteOpen(false);
-              return;
-            }
-            if (e.key === "ArrowDown") {
-              e.preventDefault();
-              setHighlight((h) => Math.min(sugerencias.length - 1, h + 1));
-            } else if (e.key === "ArrowUp") {
-              e.preventDefault();
-              setHighlight((h) => Math.max(0, h - 1));
-            } else if (e.key === "Enter") {
-              e.preventDefault();
-              elegirSugerencia(highlight);
-            } else if (e.key === "Escape") {
-              setAutocompleteOpen(false);
-            }
+            if (e.key !== "Enter") return;
+            e.preventDefault(); // en la ficha, Enter guardaría el artículo
+            if (!soloFiltrar) abrirCon(q);
           }}
-          placeholder={placeholder}
-          className="pl-9 pr-10"
+          placeholder="Buscar artículos…"
+          aria-label="Buscar artículos"
+          aria-haspopup={soloFiltrar ? undefined : "dialog"}
+          autoComplete="off"
           inputMode="search"
+          className="pl-9 pr-10 text-base sm:text-sm"
         />
         {q && (
           <button
             type="button"
-            onClick={() => {
-              setQ("");
-              setAutocompleteOpen(false);
-            }}
+            onClick={() => setQ("")}
             aria-label="Limpiar búsqueda"
             className="absolute right-2 top-1/2 z-10 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground"
           >
             <X className="h-4 w-4" />
           </button>
         )}
-
-        {autocompleteOpen && q.trim() && (
-          <div className="absolute left-0 right-0 top-full z-30 mt-1 overflow-hidden rounded-md border bg-card shadow-lg">
-            {sugerencias.length === 0 ? (
-              <p className="px-3 py-2 text-sm text-muted-foreground">
-                {loading ? "Cargando…" : "Sin resultados"}
-              </p>
-            ) : (
-              <ul role="listbox">
-                {sugerencias.map((entry, idx) => {
-                  const padre = byId.get(entry.idPadre);
-                  const sv =
-                    entry.subvariacionCodigo && padre
-                      ? padre.subvariaciones?.find(
-                          (s) => s.codigo === entry.subvariacionCodigo,
-                        )
-                      : undefined;
-                  const item = sv ?? padre;
-                  const trio = item
-                    ? resolverTrios(item, filtroSucursal, defaultSucursalId)
-                    : TRIO_VACIO;
-                  const imagen = sv?.imagenUrl ?? padre?.imagenUrl;
-                  return (
-                    <li
-                      key={`${entry.idPadre}__${entry.subvariacionCodigo ?? ""}`}
-                      role="option"
-                      aria-selected={idx === highlight}
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        elegirSugerencia(idx);
-                      }}
-                      onMouseEnter={() => setHighlight(idx)}
-                      className={`flex cursor-pointer items-center gap-2 px-3 py-2 text-sm ${
-                        idx === highlight ? "bg-accent" : ""
-                      }`}
-                    >
-                      {imagen ? (
-                        <img
-                          src={imagen}
-                          alt=""
-                          className="h-9 w-9 rounded object-cover"
-                        />
-                      ) : (
-                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded bg-muted text-[10px] text-muted-foreground">
-                          {padre?.sigla || "—"}
-                        </div>
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate font-medium">{entry.titulo}</p>
-                        <p className="truncate text-xs text-muted-foreground">
-                          {entry.kind === "variacion"
-                            ? entry.subvariacionCodigo
-                            : `${padre?.sigla ? padre.sigla + " · " : ""}#${entry.idPadre}`}
-                        </p>
-                      </div>
-                      <div className="text-right">
-                        <p className="text-sm font-semibold">
-                          ${padre?.precioVenta ?? "—"}
-                        </p>
-                        <StockTrio trio={trio} compact />
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </div>
-        )}
       </div>
+      {abierta &&
+        (datos ? (
+          <BuscadorArticulos {...comunes} {...datos} />
+        ) : (
+          <BuscadorConDatos {...comunes} />
+        ))}
     </div>
+  );
+}
+
+/** Para la ficha, que no tiene la lista: los artículos se piden al abrir. */
+function BuscadorConDatos(props: Omit<PropsBuscador, "indice" | "cargando" | "defaultSucursalId">) {
+  const { articulos, loading } = useArticulos();
+  const { categorias, subcategorias } = useCategorias();
+  const { generos } = useGeneros();
+  const { sucursales } = useSucursales();
+  const { negocio } = useNegocio();
+  const indice = useMemo(
+    () => indexarArticulos(articulos, nombresClasificacion(categorias, subcategorias, generos)),
+    [articulos, categorias, subcategorias, generos],
+  );
+  return (
+    <BuscadorArticulos
+      {...props}
+      indice={indice}
+      cargando={loading}
+      defaultSucursalId={resolverSucursalDefaultId(
+        negocio?.sucursalDefaultId,
+        sucursales.map((s) => s.sucursalId),
+      )}
+    />
   );
 }

@@ -1,4 +1,4 @@
-import { Package } from "lucide-react";
+import { FotoArticulo } from "./FotoArticulo";
 
 /**
  * Miniatura de la foto de un artículo (o de una de sus variaciones). Sin
@@ -14,22 +14,12 @@ export function Miniatura({
   alt: string;
   size?: number;
 }) {
-  const estilo = { width: size, height: size };
-  return url ? (
-    <img
-      src={url}
+  return (
+    <FotoArticulo
+      url={url}
       alt={alt}
-      loading="lazy"
-      style={estilo}
-      className="shrink-0 rounded-md border object-cover"
+      style={{ width: size, height: size }}
+      className="shrink-0 rounded-md border"
     />
-  ) : (
-    <span
-      style={estilo}
-      aria-hidden
-      className="flex shrink-0 items-center justify-center rounded-md border bg-muted text-muted-foreground"
-    >
-      <Package className="h-1/2 w-1/2" />
-    </span>
   );
 }

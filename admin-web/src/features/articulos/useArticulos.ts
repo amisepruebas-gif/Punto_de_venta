@@ -5,16 +5,19 @@ import { trackSnapshot } from "@/lib/firestoreStats";
 import { useNegocio } from "@/hooks/useNegocio";
 import { paths, type Articulo } from "@shared";
 
+/** La última lista que llegó: al regresar a una página se ve de inmediato, con
+ *  `loading` hasta que llega la de ahora. */
+let ultima: { negocioId: string; articulos: Articulo[] } | null = null;
+
 export function useArticulos() {
   const { negocioId } = useNegocio();
   const [articulos, setArticulos] = useState<Articulo[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (!negocioId) {
-      setLoading(false);
-      return;
-    }
+    // La sesión se está leyendo: sigue cargando (no es que no haya artículos).
+    if (!negocioId) return;
+    if (ultima && ultima.negocioId === negocioId) setArticulos(ultima.articulos);
     const ref = collection(
       db,
       `${paths.negocio(negocioId)}/articulos_n_web_new_version`,
@@ -29,6 +32,7 @@ export function useArticulos() {
         arr.sort((a, b) =>
           (a.nombre ?? "").localeCompare(b.nombre ?? "", "es"),
         );
+        ultima = { negocioId, articulos: arr };
         setArticulos(arr);
         setLoading(false);
       },
@@ -49,11 +53,13 @@ export function useArticulo(id: string | null) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (!negocioId || !id) {
+    if (!id) {
       setArticulo(null);
       setLoading(false);
       return;
     }
+    if (!negocioId) return; // igual que arriba: no es que no exista
+    setLoading(true);
     const unsub = onSnapshot(
       doc(db, paths.articulo(negocioId, id)),
       { includeMetadataChanges: true },

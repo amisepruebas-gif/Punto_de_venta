@@ -1,7 +1,8 @@
+import type { Articulo } from "@shared";
+
 /**
  * Helpers de stock por sucursal, compartidos por la página de lista
- * (`ArticulosPage`) y por el buscador con autocomplete
- * (`ArticulosSearchBar`).
+ * (`ArticulosPage`) y por la ventana de búsqueda (`BuscadorArticulos`).
  *
  * Reglas del schema:
  *   - El stock de "tienda" vive en `cantidad` para la sucursal default y
@@ -81,6 +82,24 @@ export function resolverTrios(
     ? Number(item.cantidadBodegaSucursal?.[filtroSucursal]) || 0
     : bodegasTienda;
   return { suc, bod, tot: todas + bod + bodegasTienda, bodTienda };
+}
+
+/**
+ * Existencia de un artículo. Con variaciones SE SUMAN las de ellas, no se lee
+ * del padre: `resurtidoService` solo actualiza el total del padre cuando el
+ * destino es la sucursal default, así que le falta lo recibido en las demás.
+ */
+export function trioDeArticulo(
+  a: Articulo,
+  filtroSucursal: string,
+  defaultId: string | undefined,
+): TrioStock {
+  const subs = a.subvariaciones ?? [];
+  if (subs.length === 0) return resolverTrios(a, filtroSucursal, defaultId);
+  return subs.reduce(
+    (acc, sv) => sumarTrios(acc, resolverTrios(sv, filtroSucursal, defaultId)),
+    TRIO_VACIO,
+  );
 }
 
 export function StockTrio({

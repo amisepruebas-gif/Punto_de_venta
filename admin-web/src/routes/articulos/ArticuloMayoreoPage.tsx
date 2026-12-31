@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import {
+  Link,
+  Navigate,
+  useLocation,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -21,6 +28,7 @@ import { guardarExistenciasSucursal } from "@/features/articulos/existenciasSucu
 import type { CambioExistencia } from "@/features/articulos/planearExistencias";
 import { ImageUpload } from "@/features/articulos/ImageUpload";
 import { Miniatura } from "@/features/articulos/Miniatura";
+import { useSalirDeFicha } from "@/features/articulos/useSalirDeFicha";
 import { CategoriaInlineSelect } from "@/features/categorias/CategoriaInlineSelect";
 import { GeneroInlineSelect } from "@/features/categorias/GeneroInlineSelect";
 import { useCategorias } from "@/features/categorias/useCategorias";
@@ -155,6 +163,8 @@ export function ArticuloMayoreoPage() {
 function FormularioMayoreo() {
   const { id } = useParams<{ id: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
+  const { state } = useLocation();
+  const { salir, haciaResultados } = useSalirDeFicha();
   const navigate = useNavigate();
   const { negocioId, negocio } = useNegocio();
   const { user } = useAuth();
@@ -460,7 +470,7 @@ function FormularioMayoreo() {
     setSubmitting(true);
     try {
       await eliminarArticulo(negocioId, id);
-      navigate("/articulos", { replace: true });
+      salir({ replace: true });
     } catch (err) {
       setError((err as Error).message);
       setSubmitting(false);
@@ -474,7 +484,7 @@ function FormularioMayoreo() {
     return (
       <div className="container max-w-md py-10 text-center">
         <p className="text-muted-foreground">Artículo no encontrado</p>
-        <Button variant="outline" className="mt-4" onClick={() => navigate("/articulos")}>
+        <Button variant="outline" className="mt-4" onClick={() => salir()}>
           Volver
         </Button>
       </div>
@@ -482,7 +492,7 @@ function FormularioMayoreo() {
   }
   // Un artículo normal se edita en el formulario general.
   if (editing && articulo && !articulo.soloMayoreo) {
-    return <Navigate to={`/articulos/${articulo.id}`} replace />;
+    return <Navigate to={`/articulos/${articulo.id}`} replace state={state} />;
   }
 
   const finales = articulo ? articulosFinales(articulo) : [];
@@ -524,8 +534,9 @@ function FormularioMayoreo() {
       }`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Button type="button" variant="ghost" size="sm" onClick={() => navigate("/articulos")}>
-          <ChevronLeft className="mr-1 h-4 w-4" /> Artículos
+        <Button type="button" variant="ghost" size="sm" onClick={() => salir()}>
+          <ChevronLeft className="mr-1 h-4 w-4" />
+          {haciaResultados ? "Resultados" : "Artículos"}
         </Button>
         <div className="flex min-w-0 items-center gap-2">
           {editing && articulo && (
@@ -1007,7 +1018,7 @@ function FormularioMayoreo() {
             type="button"
             variant="outline"
             className="flex-1 sm:flex-none"
-            onClick={() => navigate("/articulos")}
+            onClick={() => salir()}
             disabled={submitting}
           >
             {guardado ? "Volver" : "Cancelar"}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { ChevronLeft, Save, Trash2, X as XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,6 +17,7 @@ import { useSucursales } from "@/features/sucursales/useSucursales";
 import { ImageUpload } from "@/features/articulos/ImageUpload";
 import { SubvariacionesEditor } from "@/features/articulos/SubvariacionesEditor";
 import { ArticulosSearchBar } from "@/features/articulos/ArticulosSearchBar";
+import { useSalirDeFicha } from "@/features/articulos/useSalirDeFicha";
 import {
   crearArticulo,
   actualizarArticulo,
@@ -93,9 +94,10 @@ const FORM_EMPTY: FormState = {
 
 export function ArticuloEditPage() {
   const { id } = useParams<{ id: string }>();
-  const navigate = useNavigate();
-  // `?sub=v-NN-XXX` viene del click en el autocomplete de ArticulosPage cuando
-  // la sugerencia es una subvariación específica. Lo bajamos a
+  const { state } = useLocation();
+  const { salir, haciaResultados } = useSalirDeFicha();
+  // `?sub=v-NN-XXX` viene de la ventana de búsqueda cuando se toca una
+  // subvariación específica. Lo bajamos a
   // SubvariacionesEditor para que expanda + scrollee a esa sub al cargar.
   const [searchParams] = useSearchParams();
   const initialExpandCodigo = searchParams.get("sub") ?? undefined;
@@ -275,7 +277,7 @@ export function ArticuloEditPage() {
       } else {
         await crearArticulo(negocioId, input);
       }
-      navigate("/articulos", { replace: true });
+      salir({ replace: true });
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -291,7 +293,7 @@ export function ArticuloEditPage() {
     setSubmitting(true);
     try {
       await eliminarArticulo(negocioId, id);
-      navigate("/articulos", { replace: true });
+      salir({ replace: true });
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -311,7 +313,7 @@ export function ArticuloEditPage() {
     return (
       <div className="container max-w-md py-10 text-center">
         <p className="text-muted-foreground">Artículo no encontrado</p>
-        <Button variant="outline" className="mt-4" onClick={() => navigate("/articulos")}>
+        <Button variant="outline" className="mt-4" onClick={() => salir()}>
           Volver
         </Button>
       </div>
@@ -321,7 +323,7 @@ export function ArticuloEditPage() {
   // Los artículos «Solo mayoreo» se editan en su propio registro, que no
   // toca existencias y cuida la escalera de precios.
   if (editing && articulo?.soloMayoreo) {
-    return <Navigate to={`/articulos/mayoreo/${articulo.id}`} replace />;
+    return <Navigate to={`/articulos/mayoreo/${articulo.id}`} replace state={state} />;
   }
 
   return (
@@ -339,9 +341,10 @@ export function ArticuloEditPage() {
           type="button"
           variant="ghost"
           size="sm"
-          onClick={() => navigate("/articulos")}
+          onClick={() => salir()}
         >
-          <ChevronLeft className="mr-1 h-4 w-4" /> Artículos
+          <ChevronLeft className="mr-1 h-4 w-4" />
+          {haciaResultados ? "Resultados" : "Artículos"}
         </Button>
         <h1 className="text-xl font-semibold">
           {editing ? `Editar #${id}` : "Nuevo artículo"}
@@ -659,7 +662,7 @@ export function ArticuloEditPage() {
           type="button"
           variant="outline"
           className="order-2 w-full sm:order-2 sm:w-auto"
-          onClick={() => navigate("/articulos")}
+          onClick={() => salir()}
           disabled={submitting}
         >
           Cancelar

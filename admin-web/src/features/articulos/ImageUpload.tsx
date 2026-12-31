@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { ImageLightbox } from "@/components/ImageLightbox";
 import { bytesHuman, compressToWebP } from "@/lib/image";
 import { quitarFondoFromFile, quitarFondoFromUrl } from "@/lib/quitarFondo";
+import { FotoArticulo } from "./FotoArticulo";
 
 const MAX_BYTES = 500 * 1024; // 500 KB
 
@@ -177,12 +178,7 @@ export function ImageUpload({
               aria-label="Ver imagen ampliada"
               className="block h-full w-full cursor-zoom-in"
             >
-              <img
-                src={preview}
-                alt="preview"
-                className="h-full w-full object-cover"
-                draggable={false}
-              />
+              <FotoArticulo url={preview} alt="preview" className="h-full w-full" />
             </button>
           ) : (
             <ImagePlus className="h-8 w-8 text-muted-foreground/40" />
