@@ -65,13 +65,14 @@ export function useChatList() {
 
   const [grupos, setGrupos] = useState<ChatListItem[]>([]);
   const [directos, setDirectos] = useState<ChatListItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  // Cada lista llega por su lado: sin las dos no se sabe si un chat ya no existe.
+  const [loadingGrupos, setLoadingGrupos] = useState(true);
+  const [loadingDirectos, setLoadingDirectos] = useState(true);
 
   useEffect(() => {
     if (!negocioId || !uid) {
       setGrupos([]);
       setDirectos([]);
-      setLoading(false);
       return;
     }
 
@@ -104,11 +105,11 @@ export function useChatList() {
           (a, b) => tiempoOrden(b.fechaActividad) - tiempoOrden(a.fechaActividad),
         );
         setGrupos(arr);
-        setLoading(false);
+        setLoadingGrupos(false);
       },
       (err) => {
         console.error("useChatList grupos:", err);
-        setLoading(false);
+        setLoadingGrupos(false);
       },
     );
 
@@ -132,9 +133,11 @@ export function useChatList() {
           (a, b) => tiempoOrden(b.fechaActividad) - tiempoOrden(a.fechaActividad),
         );
         setDirectos(arr);
+        setLoadingDirectos(false);
       },
       (err) => {
         console.error("useChatList directos:", err);
+        setLoadingDirectos(false);
       },
     );
 
@@ -144,5 +147,5 @@ export function useChatList() {
     };
   }, [negocioId, uid, role]);
 
-  return { grupos, directos, loading, uid, role };
+  return { grupos, directos, loading: loadingGrupos || loadingDirectos, uid, role };
 }

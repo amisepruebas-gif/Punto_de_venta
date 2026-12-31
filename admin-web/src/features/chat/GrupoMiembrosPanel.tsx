@@ -87,13 +87,13 @@ export function GrupoMiembrosPanel({ nodoId, meta, open, onClose }: Props) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center sm:p-3"
       onClick={onClose}
       role="dialog"
       aria-modal
     >
       <div
-        className="flex max-h-[90vh] w-full max-w-md flex-col rounded-xl bg-card shadow-2xl"
+        className="flex max-h-[85dvh] w-full max-w-md flex-col rounded-t-2xl bg-card pb-[env(safe-area-inset-bottom)] shadow-2xl sm:max-h-[90vh] sm:rounded-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <header className="flex items-center justify-between gap-2 border-b p-3">
@@ -103,7 +103,7 @@ export function GrupoMiembrosPanel({ nodoId, meta, open, onClose }: Props) {
           </Button>
         </header>
 
-        <div className="flex-1 overflow-y-auto p-3">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3">
           {/* SECCIÓN 1 — telemetría F6 */}
           <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             En el grupo ({miembrosUnique.length})
@@ -117,12 +117,12 @@ export function GrupoMiembrosPanel({ nodoId, meta, open, onClose }: Props) {
                 return (
                   <li
                     key={mid}
-                    className="flex items-center justify-between gap-2 rounded-md border bg-background px-3 py-2 text-sm"
+                    className="flex items-center justify-between gap-2 rounded-md border bg-background px-3 py-2.5 text-base sm:py-2 sm:text-sm"
                   >
                     <span className="min-w-0 truncate">
                       {resolverNombre(mid)}
                     </span>
-                    <span className="flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground">
+                    <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground sm:text-[11px]">
                       <Clock className="h-3 w-3" />
                       {formatearUltimaApertura(estado?.ultimaApertura)}
                     </span>
@@ -157,10 +157,10 @@ export function GrupoMiembrosPanel({ nodoId, meta, open, onClose }: Props) {
                       className="flex items-center justify-between gap-2 rounded-md border bg-background px-3 py-2"
                     >
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-medium">
+                        <p className="truncate text-base font-medium sm:text-sm">
                           {c.nombre || c.username}
                         </p>
-                        <p className="truncate text-[11px] text-muted-foreground">
+                        <p className="truncate text-xs text-muted-foreground sm:text-[11px]">
                           @{c.username}
                         </p>
                       </div>
@@ -168,6 +168,7 @@ export function GrupoMiembrosPanel({ nodoId, meta, open, onClose }: Props) {
                         type="button"
                         variant={enGrupo ? "destructive" : "outline"}
                         size="sm"
+                        className="h-11 sm:h-9"
                         onClick={() => onToggle(c.colaboradorId, !enGrupo)}
                         disabled={enToggle || !negocioId}
                       >

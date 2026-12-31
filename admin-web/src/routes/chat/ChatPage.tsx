@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   Bell,
   BellOff,
@@ -8,6 +9,10 @@ import {
   User,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { horaDe, nombreDeDia } from "@/lib/dias";
+import { useCapa } from "@/hooks/useCapa";
+import { sinLeer } from "@/features/chat/sinLeer";
 import { useChatList, type ChatListItem } from "@/features/chat/useChatList";
 import { ChatView } from "@/features/chat/ChatView";
 import { NuevoChatDirectoModal } from "@/features/chat/NuevoChatDirectoModal";
@@ -19,7 +24,7 @@ import {
 import { useNodos } from "@/features/nodos/useNodos";
 import { useAdminWhitelist } from "@/features/equipo-chat/useAdminWhitelist";
 import { useColaboradores } from "@/features/equipo-chat/useColaboradores";
-import type { ChatTipo } from "@shared";
+import { ymdPaddedMX, type ChatTipo } from "@shared";
 
 type ChatSeleccionado = {
   chatId: string;
@@ -27,23 +32,31 @@ type ChatSeleccionado = {
 };
 
 /**
- * Página principal de chats del admin. Split-pane: sidebar con lista de
- * grupos (uno por nodo) + chats directos a la izquierda, ChatView a la
- * derecha. Sin selección, la derecha muestra placeholder.
+ * Página principal de chats del admin: lista de grupos (uno por nodo) + chats
+ * directos, y la conversación elegida.
  *
- * Mobile/narrow: se podría stackear (lista → tap → fullscreen view) pero
- * en v1 dejo el split puro porque admin-web es desktop-first.
+ * En computadora van lado a lado. En pantallas más chicas no caben: se ve una
+ * cosa a la vez, y en el teléfono la conversación ocupa toda la pantalla. El chat
+ * elegido va en la dirección (`?grupo=` o `?directo=`) para que el «atrás» del
+ * teléfono regrese a la lista en vez de salir de la página.
  */
 export function ChatPage() {
   const { grupos, directos, loading, uid } = useChatList();
-  const { nodos } = useNodos();
+  const { nodos, loading: nodosLoading } = useNodos();
   const { items: whitelist } = useAdminWhitelist();
   const { items: colaboradores } = useColaboradores();
 
-  const [seleccionado, setSeleccionado] = useState<ChatSeleccionado | null>(
-    null,
-  );
-  const [nuevoDirectoOpen, setNuevoDirectoOpen] = useState(false);
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const desdeLista = (useLocation().state as { desdeLista?: boolean } | null)?.desdeLista;
+  const grupo = params.get("grupo");
+  const directo = params.get("directo");
+  const seleccionado: ChatSeleccionado | null = grupo
+    ? { chatId: grupo, tipo: "grupo" }
+    : directo
+      ? { chatId: directo, tipo: "directo" }
+      : null;
+  const capaNuevo = useCapa("nuevo-chat");
   const [permisoNotif, setPermisoNotif] = useState<EstadoPermisoNotificacion>(
     leerPermisoNotificacion(),
   );
@@ -86,7 +99,8 @@ export function ChatPage() {
 
   function tituloPara(chat: ChatListItem): { titulo: string; subtitulo: string } {
     if (chat.tipo === "grupo" && chat.nodoId) {
-      const nombre = nodosById.get(chat.nodoId) ?? chat.nodoId.slice(0, 12);
+      const nombre =
+        nodosById.get(chat.nodoId) ?? (nodosLoading ? "…" : chat.nodoId.slice(0, 12));
       const habilitados = chat.colaboradoresHabilitados?.length ?? 0;
       const sub = `Grupo del nodo${
         habilitados > 0 ? ` · ${habilitados} colaborador${habilitados === 1 ? "" : "es"}` : ""
@@ -100,8 +114,18 @@ export function ChatPage() {
     return { titulo: otroNombre, subtitulo: "Chat directo" };
   }
 
-  function elegir(item: ChatListItem) {
-    setSeleccionado({ chatId: item.docId, tipo: item.tipo });
+  /** De la lista a un chat es un paso (para poder regresar); de un chat a otro
+   *  (solo en computadora) o desde «Nuevo», no se amontonan. */
+  function abrirChat({ chatId, tipo }: ChatSeleccionado, reemplazar = !!seleccionado) {
+    navigate(
+      { search: new URLSearchParams({ [tipo]: chatId }).toString() },
+      { replace: reemplazar, state: { desdeLista: desdeLista || !seleccionado } },
+    );
+  }
+
+  function volverALista() {
+    if (desdeLista) navigate(-1);
+    else navigate("/chat", { replace: true });
   }
 
   const datos = seleccionado
@@ -112,13 +136,18 @@ export function ChatPage() {
   const titulo = datos ? tituloPara(datos) : null;
 
   return (
-    <div className="flex h-[calc(100vh-3.5rem)] flex-col md:flex-row">
-      {/* Sidebar */}
-      <aside className="flex w-full shrink-0 flex-col border-b bg-card md:w-80 md:border-b-0 md:border-r">
-        <div className="flex items-start justify-between gap-2 border-b px-4 py-3">
+    <div className="flex h-full">
+      {/* Lista */}
+      <aside
+        className={cn(
+          "w-full flex-col bg-card lg:flex lg:w-80 lg:shrink-0 lg:border-r",
+          seleccionado ? "hidden" : "flex",
+        )}
+      >
+        <div className="flex items-center justify-between gap-2 border-b px-4 py-2 lg:items-start lg:py-3">
           <div className="min-w-0">
-            <h1 className="text-lg font-bold tracking-tight">Chats</h1>
-            <p className="text-xs text-muted-foreground">
+            <h1 className="text-xl font-bold tracking-tight lg:text-lg">Chats</h1>
+            <p className="hidden text-xs text-muted-foreground lg:block">
               Grupos por nodo + directos
             </p>
           </div>
@@ -127,19 +156,22 @@ export function ChatPage() {
               type="button"
               size="sm"
               variant="outline"
-              onClick={() => setNuevoDirectoOpen(true)}
+              onClick={capaNuevo.abrir}
               aria-label="Nuevo chat directo"
+              className="h-11 px-4 lg:h-9 lg:px-3"
             >
-              <Plus className="mr-1 h-3.5 w-3.5" />
+              <Plus className="mr-1 h-4 w-4 lg:h-3.5 lg:w-3.5" />
               Nuevo
             </Button>
+            {/* Los avisos del navegador solo funcionan en computadora: el Chrome
+                del teléfono no deja mostrarlos desde la página. */}
             {permisoNotif === "default" && (
               <Button
                 type="button"
                 size="sm"
                 variant="ghost"
                 onClick={onPedirPermiso}
-                className="h-7 px-2 text-[11px]"
+                className="hidden h-7 px-2 text-[11px] lg:inline-flex"
                 title="Permitir notificaciones del navegador"
               >
                 <Bell className="mr-1 h-3 w-3" />
@@ -148,7 +180,7 @@ export function ChatPage() {
             )}
             {permisoNotif === "denied" && (
               <span
-                className="inline-flex items-center gap-1 text-[10px] text-muted-foreground"
+                className="hidden items-center gap-1 text-[10px] text-muted-foreground lg:inline-flex"
                 title="El navegador bloqueó las notificaciones. Cámbialo desde la barra de URL → permisos → Notificaciones."
               >
                 <BellOff className="h-3 w-3" />
@@ -157,7 +189,7 @@ export function ChatPage() {
             )}
           </div>
         </div>
-        <div className="flex-1 overflow-y-auto">
+        <div className="min-h-0 flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]">
           {loading ? (
             <p className="px-4 py-6 text-center text-sm text-muted-foreground">
               Cargando…
@@ -169,7 +201,8 @@ export function ChatPage() {
                 icon={<Smartphone className="h-3.5 w-3.5" />}
                 items={grupos}
                 seleccionado={seleccionado}
-                onClick={elegir}
+                uid={uid}
+                onClick={(c) => abrirChat({ chatId: c.docId, tipo: c.tipo })}
                 tituloPara={tituloPara}
               />
               <Seccion
@@ -177,7 +210,8 @@ export function ChatPage() {
                 icon={<User className="h-3.5 w-3.5" />}
                 items={directos}
                 seleccionado={seleccionado}
-                onClick={elegir}
+                uid={uid}
+                onClick={(c) => abrirChat({ chatId: c.docId, tipo: c.tipo })}
                 tituloPara={tituloPara}
               />
             </>
@@ -185,35 +219,58 @@ export function ChatPage() {
         </div>
       </aside>
 
-      {/* Main */}
-      <main className="min-h-0 flex-1">
-        {seleccionado && titulo ? (
+      {/* Conversación. En el teléfono, encima de todo (también del encabezado del
+          panel, pero abajo de su menú, que es z-40). */}
+      <section
+        className={cn(
+          "min-w-0 flex-1 bg-card max-md:fixed max-md:inset-0 max-md:z-30 lg:block",
+          !seleccionado && "hidden",
+        )}
+      >
+        {seleccionado && (titulo || loading) ? (
           <ChatView
+            key={`${seleccionado.tipo}__${seleccionado.chatId}`}
             chatId={seleccionado.chatId}
             tipo={seleccionado.tipo}
-            titulo={titulo.titulo}
-            subtitulo={titulo.subtitulo}
+            titulo={titulo?.titulo ?? "…"}
+            subtitulo={titulo?.subtitulo}
+            onVolver={volverALista}
           />
         ) : (
           <div className="flex h-full flex-col items-center justify-center gap-2 p-8 text-center">
             <MessageCircle className="h-12 w-12 text-muted-foreground/40" />
             <p className="text-sm text-muted-foreground">
-              Elige un chat de la lista para empezar.
+              {seleccionado
+                ? "Este chat ya no existe."
+                : "Elige un chat de la lista para empezar."}
             </p>
+            {seleccionado && (
+              <Button variant="outline" onClick={volverALista}>
+                Volver a los chats
+              </Button>
+            )}
           </div>
         )}
-      </main>
+      </section>
 
       <NuevoChatDirectoModal
-        open={nuevoDirectoOpen}
-        onClose={() => setNuevoDirectoOpen(false)}
-        onCreado={(pairId) => {
-          setSeleccionado({ chatId: pairId, tipo: "directo" });
-          setNuevoDirectoOpen(false);
-        }}
+        open={capaNuevo.abierta}
+        onClose={capaNuevo.cerrar}
+        // El chat toma el lugar de la ventana: «atrás» regresa a la lista.
+        onCreado={(pairId) => abrirChat({ chatId: pairId, tipo: "directo" }, true)}
       />
     </div>
   );
+}
+
+/** «N1» de «Nodo 1 Plaza», «M» de «Mayoreo». */
+function iniciales(nombre: string): string {
+  return nombre
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p.match(/[\p{L}\p{N}]/u)?.[0] ?? "")
+    .join("")
+    .toUpperCase();
 }
 
 function Seccion({
@@ -221,6 +278,7 @@ function Seccion({
   icon,
   items,
   seleccionado,
+  uid,
   onClick,
   tituloPara,
 }: {
@@ -228,15 +286,16 @@ function Seccion({
   icon: React.ReactNode;
   items: ChatListItem[];
   seleccionado: ChatSeleccionado | null;
+  uid: string | null;
   onClick: (item: ChatListItem) => void;
   tituloPara: (c: ChatListItem) => { titulo: string; subtitulo: string };
 }) {
   return (
     <div className="border-b last:border-b-0">
-      <div className="flex items-center gap-2 px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+      <div className="flex items-center gap-2 px-4 pb-1 pt-3 text-xs font-semibold text-muted-foreground lg:py-2 lg:text-[11px] lg:uppercase lg:tracking-wider">
         {icon}
         {titulo}
-        <span className="ml-auto rounded-full bg-muted px-1.5 text-[10px]">
+        <span className="ml-auto rounded-full bg-muted px-1.5 text-[11px] lg:text-[10px]">
           {items.length}
         </span>
       </div>
@@ -249,38 +308,68 @@ function Seccion({
             const seleccionadoActivo =
               seleccionado?.chatId === it.docId &&
               seleccionado.tipo === it.tipo;
-            const preview = it.ultimoMensaje?.esMedia
-              ? "📷 Imagen"
-              : (it.ultimoMensaje?.textoPreview ?? "Sin mensajes");
+            const um = it.ultimoMensaje;
+            const preview = um?.esMedia ? "📷 Imagen" : (um?.textoPreview ?? "Sin mensajes");
+            // Sin repetir el nombre que ya va de título.
+            const quien =
+              um?.remitenteId === uid ? "Tú" : um?.remitenteNombre === titulo ? "" : um?.remitenteNombre;
+            const nuevo = sinLeer(it, uid);
             return (
               <li key={`${it.tipo}__${it.docId}`}>
                 <button
                   type="button"
                   onClick={() => onClick(it)}
-                  className={`flex w-full flex-col items-stretch gap-0.5 border-l-2 px-4 py-2 text-left transition hover:bg-accent ${
+                  data-abrir-chat={it.docId}
+                  className={cn(
+                    "flex w-full select-none items-center gap-3 px-4 py-2.5 text-left transition-colors [-webkit-tap-highlight-color:transparent] active:bg-accent lg:border-l-2 lg:py-2 [@media(hover:hover)]:hover:bg-accent",
                     seleccionadoActivo
-                      ? "border-l-primary bg-accent"
-                      : "border-l-transparent"
-                  }`}
+                      ? "lg:border-l-primary lg:bg-accent"
+                      : "lg:border-l-transparent",
+                  )}
                 >
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="min-w-0 truncate text-sm font-medium">
-                      {titulo}
-                    </span>
-                    {it.ultimoMensaje?.fechaISO && (
-                      <span className="shrink-0 text-[10px] text-muted-foreground">
-                        {formatearHoraCorta(it.ultimoMensaje.fechaISO)}
-                      </span>
-                    )}
-                  </div>
-                  <span className="truncate text-xs text-muted-foreground">
-                    {it.ultimoMensaje?.remitenteNombre
-                      ? `${it.ultimoMensaje.remitenteNombre}: `
-                      : ""}
-                    {preview}
+                  <span
+                    aria-hidden
+                    className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold text-muted-foreground lg:hidden"
+                  >
+                    {iniciales(titulo)}
                   </span>
-                  <span className="text-[10px] text-muted-foreground/70">
-                    {subtitulo}
+                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <span className="flex items-baseline justify-between gap-2">
+                      <span
+                        className={cn(
+                          "min-w-0 truncate text-base lg:text-sm",
+                          nuevo ? "font-bold" : "font-medium",
+                        )}
+                      >
+                        {titulo}
+                      </span>
+                      {um?.fechaISO && (
+                        <span className="shrink-0 text-xs text-muted-foreground lg:text-[10px]">
+                          {cuandoFue(um.fechaISO)}
+                        </span>
+                      )}
+                    </span>
+                    <span className="flex items-center gap-2">
+                      <span
+                        className={cn(
+                          "min-w-0 flex-1 truncate text-sm lg:text-xs",
+                          nuevo ? "font-medium text-foreground" : "text-muted-foreground",
+                        )}
+                      >
+                        {quien && `${quien}: `}
+                        {preview}
+                      </span>
+                      {nuevo && (
+                        <span
+                          role="img"
+                          aria-label="Sin leer"
+                          className="h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-600"
+                        />
+                      )}
+                    </span>
+                    <span className="hidden text-[10px] text-muted-foreground/70 lg:block">
+                      {subtitulo}
+                    </span>
                   </span>
                 </button>
               </li>
@@ -292,22 +381,16 @@ function Seccion({
   );
 }
 
-function formatearHoraCorta(iso: string): string {
-  try {
-    const d = new Date(iso);
-    const hoy = new Date();
-    const esHoy = d.toDateString() === hoy.toDateString();
-    if (esHoy) {
-      return new Intl.DateTimeFormat("es-MX", {
-        hour: "numeric",
-        minute: "2-digit",
-      }).format(d);
-    }
-    return new Intl.DateTimeFormat("es-MX", {
-      day: "numeric",
-      month: "short",
-    }).format(d);
-  } catch {
-    return "";
-  }
+/** Hoy la hora, ayer «Ayer», y antes la fecha corta: «28 dic». */
+function cuandoFue(iso: string): string {
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return "";
+  const dia = nombreDeDia(ymdPaddedMX(new Date(ms)));
+  if (dia === "Hoy") return horaDe(iso);
+  if (dia === "Ayer") return dia;
+  return new Intl.DateTimeFormat("es-MX", {
+    timeZone: "America/Mexico_City",
+    day: "numeric",
+    month: "short",
+  }).format(ms);
 }

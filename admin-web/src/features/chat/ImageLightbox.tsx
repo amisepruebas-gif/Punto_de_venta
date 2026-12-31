@@ -172,7 +172,7 @@ export function ImageLightbox({ src, onClose }: Props) {
         type="button"
         onClick={onClose}
         aria-label="Cerrar"
-        className="absolute right-4 top-4 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20"
+        className="absolute right-3 top-[max(0.75rem,env(safe-area-inset-top))] z-10 flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20"
       >
         <X className="h-6 w-6" />
       </button>
@@ -187,7 +187,11 @@ export function ImageLightbox({ src, onClose }: Props) {
 
       <div
         ref={containerRef}
-        onClick={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation();
+          // Afuera de la foto la cierra; con zoom no: ahí se arrastra para moverla.
+          if (e.target === e.currentTarget && scale === 1) onClose();
+        }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}

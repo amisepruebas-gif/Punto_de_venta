@@ -354,7 +354,7 @@ function Ventana({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-xl bg-card p-5 shadow-lg sm:rounded-lg"
+        className="max-h-[92dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-xl bg-card p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-lg sm:rounded-lg"
       >
         {children}
       </div>

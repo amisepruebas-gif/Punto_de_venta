@@ -27,6 +27,8 @@ type State = {
    *  del servidor todavía). Útil para mostrar un indicador de "sincronizando…"
    *  en el header. */
   fromCache: boolean;
+  /** Se llegó a `limite`: puede haber ventas más viejas que no vienen. */
+  incompleta: boolean;
 };
 
 /**
@@ -53,6 +55,7 @@ export function useVentasAdmin(filters: VentasFilters): State {
     ventas: [],
     loading: true,
     fromCache: true,
+    incompleta: false,
   });
 
   // Pin filters as primitives for dep comparison
@@ -93,11 +96,12 @@ export function useVentasAdmin(filters: VentasFilters): State {
           ventas: arr,
           loading: false,
           fromCache: snap.metadata.fromCache,
+          incompleta: snap.size === lim,
         });
       },
       (err) => {
         console.error("useVentasAdmin error:", err);
-        setState({ ventas: [], loading: false, fromCache: false });
+        setState({ ventas: [], loading: false, fromCache: false, incompleta: false });
       },
     );
     return unsub;

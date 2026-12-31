@@ -40,6 +40,8 @@ export type EnviarMensajeArgs = {
   /** Snapshot del nombre del admin al momento del envío. */
   remitenteNombre: string;
   texto: string;
+  /** Id del mensaje. Lo pone quien lo manda para seguirlo mientras sube. */
+  huella?: string;
   reply?: {
     huella: string;
     remitenteNombre: string;
@@ -51,20 +53,6 @@ export type EnviarMensajeArgs = {
 function ymdKeyHoy(): string {
   const { y, m, d } = ymdMX();
   return `${y}${m.padStart(2, "0")}${d.padStart(2, "0")}`;
-}
-
-function ymdKeyDe(date: Date): string {
-  const { y, m, d } = ymdMX(date);
-  return `${y}${m.padStart(2, "0")}${d.padStart(2, "0")}`;
-}
-
-export function ymdKeyAnterior(ymd: string): string {
-  const y = parseInt(ymd.slice(0, 4), 10);
-  const m = parseInt(ymd.slice(4, 6), 10);
-  const d = parseInt(ymd.slice(6, 8), 10);
-  const date = new Date(Date.UTC(y, m - 1, d));
-  date.setUTCDate(date.getUTCDate() - 1);
-  return ymdKeyDe(date);
 }
 
 function pathChatDia(args: { negocioId: string; chatId: string; tipo: ChatTipo; ymd: string }): string {
@@ -82,7 +70,7 @@ function pathChatMeta(args: { negocioId: string; chatId: string; tipo: ChatTipo 
 /** Construye el JSON-shape del mensaje sin escribir nada. */
 function construirMensaje(args: EnviarMensajeArgs, extras: Partial<ChatMensaje> = {}): ChatMensaje {
   return {
-    huella: generarID(),
+    huella: args.huella ?? generarID(),
     remitenteId: args.uid,
     remitenteTipo: "admin",
     remitenteNombre: args.remitenteNombre,
@@ -252,20 +240,6 @@ export async function marcarUltimoMensajeLeidoAdmin(args: {
   await updateDoc(metaRef, {
     [`estadoPorMiembro.${args.uid}.ultimoMensajeLeido`]: args.huella,
   });
-}
-
-/** Lee un día (one-shot). */
-export async function leerMensajesDia(args: {
-  negocioId: string;
-  chatId: string;
-  tipo: ChatTipo;
-  ymd: string;
-}): Promise<ChatMensaje[]> {
-  const ref = doc(db, pathChatDia(args));
-  const snap = await getDoc(ref);
-  if (!snap.exists()) return [];
-  const data = snap.data() as { mensajes?: ChatMensaje[] };
-  return Array.isArray(data.mensajes) ? data.mensajes : [];
 }
 
 /**

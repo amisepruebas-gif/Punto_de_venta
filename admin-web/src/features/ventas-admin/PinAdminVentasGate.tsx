@@ -78,7 +78,7 @@ export function PinAdminVentasGate({ children }: { children: ReactNode }) {
   if (autorizado) return <>{children}</>;
 
   return (
-    <div className="flex min-h-[70vh] items-center justify-center p-4">
+    <div className="flex min-h-[70dvh] items-center justify-center p-4">
       <div className="w-[20rem] max-w-full rounded-2xl border bg-card p-5 shadow-lg">
         <div className="mb-4 flex items-center gap-2">
           <div className="flex h-9 w-9 items-center justify-center rounded-full bg-primary/15 text-primary">
